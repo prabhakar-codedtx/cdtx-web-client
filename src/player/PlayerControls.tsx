@@ -11,6 +11,7 @@ import type { Control, PlayerConfig, PlayerFrame } from '@/lib/api/player';
 import type { Atom, Title } from '@/lib/api/types';
 import { resolveLayout } from '@/lib/layout/resolve';
 import type { Attribute, Box, LayoutRule, Relation } from '@/lib/layout/types';
+import type { AdBreak } from '@/lib/api/ads';
 import { AtomView, type PartCtx } from '@/render/Parts';
 import { Panel } from '@/player/Panel';
 import { clock, type Media } from '@/player/useMedia';
@@ -103,6 +104,27 @@ const FEEDBACK_CSS = `
 
 /** Play/Pause while playing: the design carries only the play icon, so the pause glyph is drawn here in
  * the same size and colour. */
+/** The volume button's design with the speaker drawn crossed out (muted): the design sends only the speaker. */
+function withMutedIcon(atom: Atom): Atom {
+  return {
+    ...atom,
+    style: {
+      ...atom.style,
+      layers: atom.style.layers.map((l) => {
+        if (l.type !== 'icon' || !l.icon) return l;
+        const paint = l.color ?? '#ffffff';
+        const svg =
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${paint}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+          '<path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+        return {
+          ...l,
+          icon: { draw: 'as-is', svg: `data:image/svg+xml,${encodeURIComponent(svg)}`, vectorDrawable: null, png: [] },
+        };
+      }),
+    },
+  };
+}
+
 function withPauseIcon(atom: Atom): Atom {
   return {
     ...atom,
@@ -128,6 +150,16 @@ function withPauseIcon(atom: Atom): Atom {
   };
 }
 
+/** The shape of one ad mark: a dot, a thin bar or a diamond, `size` px. */
+function markShape(shape: string, size: number): CSSProperties {
+  if (shape === 'bar') return { width: Math.max(2, Math.round(size / 3)), height: size * 1.5, borderRadius: 1 };
+  if (shape === 'diamond') {
+    const side = Math.round(size * 0.78);
+    return { width: side, height: side, borderRadius: 1, rotate: '45deg' };
+  }
+  return { width: size, height: size, borderRadius: '50%' };
+}
+
 /** The seek bar's look with its progress at `percent` (0-100): the slider layer draws the track and fill. */
 function withProgress(atom: Atom, percent: number): Atom {
   return {
@@ -144,6 +176,7 @@ function withProgress(atom: Atom, percent: number): Atom {
 export function PlayerControls({
   config,
   ad,
+  adBreaks = [],
   media,
   facts,
   title,
@@ -158,6 +191,8 @@ export function PlayerControls({
   config: PlayerConfig;
   /** An ad is playing: `ad.controls` are drawn instead of `controls`. */
   ad: boolean;
+  /** The title's ad breaks: the seek bar marks each mid-roll (when its design has marks on). */
+  adBreaks?: AdBreak[];
   media: Media;
   facts: PlayerFacts;
   title: Title | null;
@@ -215,6 +250,63 @@ export function PlayerControls({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ---- keyboard shortcuts (a browser with a keyboard): Space or K play / pause, Left and Right seek by
+  // `behaviour.seekStepSeconds`, Up and Down change the volume by `behaviour.volumeStepPercent`, M mutes.
+  // (F, full screen, is above.) A remote (`input: remote`) keeps the arrows for moving the focus, and a
+  // focused button keeps Space for pressing itself. While a panel is open the panel has the keys.
+  const keyMedia = useRef(media);
+  useEffect(() => {
+    keyMedia.current = media;
+  });
+  useEffect(() => {
+    if (open) return;
+    const step = Math.max(1, b.volumeStepPercent ?? 10) / 100;
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+      const typing = tag === 'INPUT' && (el as HTMLInputElement).type !== 'range';
+      if (typing) return;
+      const onRange = tag === 'INPUT'; // a slider moves itself with the arrows
+      const onButton = tag === 'BUTTON' || el?.getAttribute('role') === 'button';
+      const m = keyMedia.current;
+      let handled = true;
+      switch (e.key) {
+        case ' ':
+        case 'k':
+        case 'K':
+          if (onButton) return; // Space presses the focused button
+          m.toggle();
+          break;
+        case 'ArrowLeft':
+        case 'ArrowRight':
+          if (b.input === 'remote' || onRange || ad) return; // an ad cannot be skipped over
+          m.seekBy(e.key === 'ArrowRight' ? b.seekStepSeconds : -b.seekStepSeconds);
+          break;
+        case 'ArrowUp':
+        case 'ArrowDown':
+          if (b.input === 'remote' || onRange) return;
+          // Read the element itself: a press right after another has not been drawn yet.
+          if (video?.muted ?? m.muted) m.toggleMute();
+          m.setVolume((video?.volume ?? m.volume) + (e.key === 'ArrowUp' ? step : -step));
+          break;
+        case 'm':
+        case 'M':
+          m.toggleMute();
+          break;
+        default:
+          handled = false;
+      }
+      if (!handled) return;
+      e.preventDefault(); // Space and the arrows would scroll the page
+      // The controls show again, as for any other input, then hide after `autoHideSeconds`.
+      surfaceRef.current?.dispatchEvent(new Event('keydown'));
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [open, ad, video, b.input, b.seekStepSeconds, b.volumeStepPercent, surfaceRef]);
   // The product's player may not have a Fullscreen control: the client then has its own button.
   const ownFullscreen = document.fullscreenEnabled && !config.controls.some((c) => c.id === 'fullscreen');
 
@@ -225,9 +317,10 @@ export function PlayerControls({
         (!c.showWhen || Boolean(facts[c.showWhen as keyof PlayerFacts])),
     );
     // The page order is the focus order, so Tab walks `behaviour.focusOrder`.
+    const order = b.focusOrder ?? [];
     const at = (c: Control) => {
-      const i = b.focusOrder.indexOf(c.id);
-      return i < 0 ? b.focusOrder.length + ok.indexOf(c) : i;
+      const i = order.indexOf(c.id);
+      return i < 0 ? order.length + ok.indexOf(c) : i;
     };
     return [...ok].sort((x, y) => at(x) - at(y));
   }, [all, facts, b.focusOrder]);
@@ -470,6 +563,14 @@ export function PlayerControls({
       // is invisible and takes the pointer, the keyboard and the remote.
       const drawn = c.look?.style.layers.some((l) => l.type === 'slider' && l.slider);
       const percent = media.duration ? (Math.min(media.time, media.duration) / media.duration) * 100 : 0;
+      // A mark at each mid-roll, when the design has marks on and the control lets them show.
+      const marks = c.look?.style.layers.find((l) => l.type === 'slider')?.slider?.markers ?? null;
+      const spots =
+        marks && marks.source === 'adBreaks' && c.config?.showMarkers !== false && media.duration > 0
+          ? adBreaks
+              .filter((x) => x.position === 'midroll' && x.offsetSeconds !== null && x.offsetSeconds < media.duration)
+              .map((x) => ((x.offsetSeconds as number) / media.duration) * 100)
+          : [];
       return (
         <span style={{ position: 'relative', display: 'block', width: '100%', height: '100%' }}>
           {drawn && c.look && (
@@ -480,6 +581,23 @@ export function PlayerControls({
               style={{ width: '100%', height: '100%', pointerEvents: 'none' }}
             />
           )}
+          {marks &&
+            spots.map((pct) => (
+              <span
+                key={pct}
+                data-ad-marker={pct < percent ? 'played' : 'ahead'}
+                aria-hidden
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: `${pct}%`,
+                  translate: '-50% -50%',
+                  pointerEvents: 'none',
+                  background: pct < percent ? (marks.playedColor ?? '#8230c6') : (marks.color ?? '#ffcc00'),
+                  ...markShape(marks.shape, (marks.size ?? 8) * k),
+                }}
+              />
+            ))}
           <input
             type="range"
             data-focus
@@ -502,10 +620,28 @@ export function PlayerControls({
       );
     }
     if (c.id === 'volume' && c.config?.showSlider !== false) {
+      // The design's icon (a speaker; crossed out while muted) when the config has one, else plain words.
+      const volLook = c.look ? (media.muted ? withMutedIcon(c.look) : c.look) : null;
       return (
         <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-          <button type="button" data-focus onClick={(e) => press(c, e.currentTarget)}>
-            {media.muted ? 'Unmute' : 'Mute'}
+          <button
+            type="button"
+            data-focus
+            aria-label={media.muted ? 'Unmute' : 'Mute'}
+            onClick={(e) => press(c, e.currentTarget)}
+            style={
+              volLook
+                ? { all: 'unset', cursor: 'pointer', display: 'inline-flex', width: 44 * k, height: 44 * k }
+                : undefined
+            }
+          >
+            {volLook ? (
+              <AtomView atom={volLook} ctx={ctx} inFrame style={{ width: '100%', height: '100%' }} />
+            ) : media.muted ? (
+              'Unmute'
+            ) : (
+              'Mute'
+            )}
           </button>
           <input
             type="range"

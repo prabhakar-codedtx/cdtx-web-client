@@ -18,19 +18,33 @@ import { useTitleActions } from '@/screens/useTitleActions';
  * of title, or one with nothing to show) or with `source.count` 0 is skipped: not drawn, its titles
  * not asked for. More rows (`paging.nextStart`) are asked for when the user nears the bottom.
  */
-export function PageScreen({ page, contentId, screen }: { page: Page; contentId?: string; screen?: string }) {
+export function PageScreen({
+  page,
+  contentId,
+  screen,
+  dt,
+}: {
+  page: Page;
+  contentId?: string;
+  screen?: string;
+  /** The device the page was asked for as: its later rows are asked for as the same one. */
+  dt: string;
+}) {
   const { open, act, seeAll } = useTitleActions();
   const launch = useAppSelector((s) => s.launch.launch);
   // The windows of rows asked for after the first: their rails and their card designs.
   const [more, setMore] = useState<Page[]>([]);
-  const [endRef, nearEnd] = useInView<HTMLDivElement>();
+  // Whether the end of the rows is near now (not "has ever been"): once a window of rows has come and
+  // pushed the end down out of reach, the next window waits until the viewer scrolls near it again.
+  const [endRef, nearEnd] = useInView<HTMLDivElement>({ once: false });
   const last = more[more.length - 1] ?? page;
   const nextStart = last.paging.nextStart;
 
   useEffect(() => {
     if (!nearEnd || nextStart === null || !launch || !page.slug) return;
     let live = true;
-    const ctx = getDeliveryContext();
+    // As the device the page was opened as, whatever the window's width is now: one page, one device.
+    const ctx = { ...getDeliveryContext(), dt };
     // A detail screen asks its next rows the way it was opened (`detailURL`), so the same page answers.
     const next =
       screen === DETAIL_SCREEN && contentId && launch.detailURL
@@ -45,7 +59,7 @@ export function PageScreen({ page, contentId, screen }: { page: Page; contentId?
     return () => {
       live = false;
     };
-  }, [nearEnd, nextStart, launch, page.slug, contentId, screen]);
+  }, [nearEnd, nextStart, launch, page.slug, contentId, screen, dt]);
 
   // Inside the details dialog the page is as tall as its content, not the window.
   const inDialog = useContext(DialogRoomContext) !== null;
@@ -54,8 +68,18 @@ export function PageScreen({ page, contentId, screen }: { page: Page; contentId?
     (r) => r.visible !== false && r.source.count !== 0,
   );
   const sp = page.spacing;
+  // The first row of cards is on screen (or just under the hero) when the page opens: its pictures load
+  // at once instead of waiting to be seen. Every other row's load as they near the screen.
+  const firstRow = rails.find((r) => r.layout !== 'hero')?.key;
+  // A rail whose titles came back none (a library emptied since the page was asked for: the
+  // page's `count` still says 1, the list fetched again after the last Remove says 0) draws nothing.
+  const items = useAppSelector((s) => s.pages.items);
+  const drawn = rails.filter((r) => {
+    const e = r.source.contentUrl ? items[r.source.contentUrl] : undefined;
+    return !(e?.status === 'ready' && (e.data?.length ?? 0) === 0);
+  });
   // Nothing to draw: a library with no saved titles, or a page whose rails are all empty.
-  const empty = rails.length === 0 && nextStart === null;
+  const empty = drawn.length === 0 && nextStart === null;
   const isLibrary = page.rails.some((r) => r.source.type === 'my_list');
 
   return (
@@ -99,6 +123,7 @@ export function PageScreen({ page, contentId, screen }: { page: Page; contentId?
               <Rail
                 rail={rail}
                 blocks={blocks}
+                eager={rail.key === firstRow}
                 onOpen={open}
                 onAction={act}
                 onSeeAll={(r) =>

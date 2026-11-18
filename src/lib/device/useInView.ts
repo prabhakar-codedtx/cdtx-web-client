@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+
+/**
+ * How near counts as near: one screen height above or below. A rail (and the next rows) is asked for
+ * one screen ahead of the viewer, whatever the screen: a phone's few hundred pixels or a TV's thousand.
+ */
+export const NEAR = '100% 0px';
 
 /**
  * True once the element has entered the viewport (or come within
@@ -13,24 +19,46 @@ import { useEffect, useRef, useState } from 'react';
  * handful, which is also just how every real OTT app behaves — nobody
  * fetches row 18 before the user has scrolled past row 3.
  */
-export function useInView<T extends HTMLElement>(rootMargin = '600px 0px'): [React.RefObject<T>, boolean] {
-  const ref = useRef<T | null>(null);
+export function useInView<T extends HTMLElement>({
+  rootMargin = NEAR,
+  once = true,
+  enabled = true,
+}: {
+  rootMargin?: string;
+  /**
+   * `true` (the default): true from the first time it comes near, for good (a rail asks for its titles
+   * once). `false`: true only while it is near (the end of the page: more rows each time it is reached).
+   */
+  once?: boolean;
+  /**
+   * Watch only once this is true: the element has its real size. A rail is drawn before its width is
+   * known, as just its title line; watched then, all twenty rails of a page fit in one screen and every
+   * one of them would ask for its titles at once.
+   */
+  enabled?: boolean;
+} = {}): [(el: T | null) => void, boolean] {
+  // The element is kept as state, not in a ref: a component that draws nothing at first (a rail
+  // whose titles are not known yet) and its element later must still be watched once it appears.
+  const [el, setEl] = useState<T | null>(null);
   const [inView, setInView] = useState(false);
+  const done = once && inView;
 
   useEffect(() => {
-    if (inView) return;
-    const el = ref.current;
-    if (!el) return;
-
+    if (done || !el || !enabled) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting) setInView(true);
+        if (!entry) return;
+        if (once) {
+          if (entry.isIntersecting) setInView(true);
+        } else {
+          setInView(entry.isIntersecting);
+        }
       },
       { rootMargin },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [inView, rootMargin]);
+  }, [el, done, once, rootMargin, enabled]);
 
-  return [ref as React.RefObject<T>, inView];
+  return [setEl, inView];
 }

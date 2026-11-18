@@ -156,6 +156,16 @@ function layer(l: Json, look: Json): Layer {
         height: num(l.height),
         minWidth: num(l.minWidth),
         cornerRadius: num(l.cornerRadius),
+        markers:
+          l.markers && typeof l.markers === 'object'
+            ? {
+                source: str((l.markers as Json).source) ?? 'adBreaks',
+                shape: str((l.markers as Json).shape) ?? 'dot',
+                size: num((l.markers as Json).size),
+                color: str((l.markers as Json).color),
+                playedColor: str((l.markers as Json).playedColor),
+              }
+            : null,
       },
     };
   }
@@ -380,6 +390,7 @@ export function adaptPlayerConfig(raw: unknown): PlayerConfig {
     rows: Object.fromEntries(
       Object.entries((d.rows ?? {}) as Json).map(([id, r]) => [id, rowBlock(id, r as Json)]),
     ),
-    behaviour: d.behaviour,
+    // A schema 4 config may not send a focus order: then the controls keep the order they come in.
+    behaviour: { focusOrder: [], ...(d.behaviour ?? {}) },
   } as PlayerConfig;
 }

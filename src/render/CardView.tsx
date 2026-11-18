@@ -7,8 +7,9 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
-import styled from 'styled-components';
+import styled, { keyframes } from 'styled-components';
 import type { Atom, Block, Card, Component, Frame, LayoutItem, Rule, Title } from '@/lib/api/types';
 import { imageSrc } from '@/lib/render/fields';
 import { fitOf } from '@/lib/render/units';
@@ -24,6 +25,7 @@ import {
 } from '@/lib/render/paint';
 import { resolveLayout } from '@/lib/layout/resolve';
 import type { Attribute, Box, LayoutRule, Relation } from '@/lib/layout/types';
+import { Img, type ImgPriority } from '@/render/Img';
 import { AtomView, flexOf, isDrawn, type PartCtx } from '@/render/Parts';
 
 /**
@@ -177,6 +179,38 @@ function ComponentView({
 
 // ---- the card ------------------------------------------------------------------------------------
 
+const sweep = keyframes`
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+`;
+
+/**
+ * The look of a card still waiting for its title: a faint tint (a card with no colour of its own would
+ * be invisible) and a band of light sweeping across. Still, without the sweep, where the device asks
+ * for less motion.
+ */
+const Shimmer = styled.div`
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+    animation: ${sweep} 1.4s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      animation: none;
+      display: none;
+    }
+  }
+`;
+
 /**
  * The card's box: its width and height are the rail's, its parts are placed inside it, and its TV
  * focus look is `card.focus` (null: none).
@@ -215,10 +249,21 @@ export interface CardViewProps {
   rank?: number;
   onOpen?: (title: Title) => void;
   onAction?: (action: string, title: Title | null) => void;
-  /** Paints the card ahead of the page (a hero is drawn the moment it is on screen). */
-  priority?: boolean;
+  /**
+   * How soon the card's pictures load: `high` for the hero (drawn the moment it is on screen, ahead of
+   * everything), `eager` for a card on screen when the page opens, else `lazy` (as it nears the screen).
+   */
+  priority?: ImgPriority;
   /** A rail's header or footer: drawn with no title. */
   standalone?: boolean;
+  /**
+   * The card's video (its preview), drawn as the card's video layer says (`card.video`: its box and its
+   * `zIndex` among the card's layers, by default the whole card over the pictures and under the shade),
+   * so the text and buttons stay readable over it.
+   */
+  video?: ReactNode;
+  /** Buttons whose action has nothing to do right now (a Sound button while no video plays): not drawn. */
+  hiddenActions?: readonly string[];
 }
 
 interface Placed {
@@ -239,12 +284,14 @@ export function CardView({
   onAction,
   priority,
   standalone,
+  video,
+  hiddenActions,
 }: CardViewProps) {
   const card = block.card;
   const fit = fitOf({ width: W, height: H }, card);
   const resolveAgain = useRef<() => void>(() => {});
   const onResize = useCallback(() => resolveAgain.current(), []);
-  const ctx: PartCtx = { title, fit, cardW: W, aspect: card.imageAspect, onAction, onResize };
+  const ctx: PartCtx = { title, fit, cardW: W, aspect: card.imageAspect, onAction, onResize, priority, hiddenActions };
   // The designed card at the size it is drawn: what a fixed or minimum box is a fraction of.
   const designed = { w: (card.width ?? W) * fit, h: (card.height ?? H) * fit };
   const rootRef = useRef<HTMLDivElement>(null);
@@ -280,7 +327,9 @@ export function CardView({
     boxes: Record<string, Box>;
     naturals: Record<string, { w: number; h: number }>;
   } | null>(null);
-  const ruleKey = `${block.id}|${W}|${H}|${fit}|${title?.id ?? ''}|${rules.length}`;
+  // A button hidden or shown again (`hiddenActions`: the Sound button once the video plays) changes
+  // a part's size: measure and solve again, or the part keeps the box it had with nothing in it.
+  const ruleKey = `${block.id}|${W}|${H}|${fit}|${title?.id ?? ''}|${rules.length}|${hiddenActions?.join(',') ?? ''}`;
   const lastKey = useRef(ruleKey);
   // A part grew or shrank (a description was opened): measure every part again and solve the rules.
   useLayoutEffect(() => {
@@ -412,11 +461,9 @@ export function CardView({
               <div style={layer('background', { backgroundColor: rgba(bg.fallbackColor) })} />
             )}
             {bgImage && (
-              <img
+              <Img
                 src={bgImage}
-                alt=""
-                draggable={false}
-                loading={priority ? 'eager' : 'lazy'}
+                priority={priority}
                 style={{ ...layer('background'), width: '100%', height: '100%', ...objectFitCss(bg.image) }}
               />
             )}
@@ -426,11 +473,9 @@ export function CardView({
           </>
         )}
         {inset && insetSrc && (
-          <img
+          <Img
             src={insetSrc}
-            alt=""
-            draggable={false}
-            loading={priority ? 'eager' : 'lazy'}
+            priority={priority}
             style={{
               position: 'absolute',
               left: (inset.left ?? 0) * fit,
@@ -443,12 +488,37 @@ export function CardView({
             }}
           />
         )}
+        {video && (
+          // The video layer: its box (the whole card, or the inner image's) and its place among the layers.
+          <div
+            style={{
+              position: 'absolute',
+              pointerEvents: 'none',
+              overflow: 'hidden',
+              zIndex: card.video?.zIndex ?? 25,
+              ...(card.video?.area === 'inset' && card.video.width !== null && card.video.height !== null
+                ? {
+                    left: (card.video.left ?? 0) * fit,
+                    top: (card.video.top ?? 0) * fit,
+                    width: card.video.width * fit,
+                    height: card.video.height * fit,
+                    clipPath: polygonCss(card.video.shapePolygon),
+                  }
+                : { inset: 0 }),
+            }}
+          >
+            {video}
+          </div>
+        )}
         {card.shade.map((g, i) => (
           <div key={i} style={layer('shade', { backgroundImage: gradientCss(g) })} />
         ))}
         {card.border && (
           <div style={layer('outline', { borderRadius: radius, ...strokeCss(card.border, fit) })} />
         )}
+        {/* A card whose title is still on its way: a faint light sweeps across it, so it reads as
+            loading, not as an empty or broken card. A rail's header or footer has no title to wait for. */}
+        {!title && !standalone && <Shimmer aria-hidden />}
         {showParts &&
           placed.map((p) => (
             <div key={p.id} data-item-id={p.id} style={{ ...placement(p), zIndex: p.z ?? undefined }}>

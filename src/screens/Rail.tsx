@@ -1,12 +1,14 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { loadItems } from '@/app/pagesSlice';
+import { isViewerRail, loadItems, refreshItems } from '@/app/pagesSlice';
 import type { Atom, Block, Rail as RailJson, RailLayout, Title } from '@/lib/api/types';
 import { useElementWidth } from '@/lib/device/useElementWidth';
 import { useInView } from '@/lib/device/useInView';
 import { CardView } from '@/render/CardView';
 import { AtomView, type PartCtx } from '@/render/Parts';
 import { fillCss, paddingCss, textCss } from '@/lib/render/paint';
+import { railForChip, shownChip } from '@/lib/render/chips';
+import { ChipRow } from './ChipRow';
 
 /**
  * One rail (`RENDERING-GUIDE.md` 4): its `background`, its heading (`title` in `titleStyle`), the
@@ -106,33 +108,129 @@ function seeAllLink(rail: RailJson, titleColor: string | null): { text: string; 
   };
 }
 
-export function Rail({
+/** The "View all" card at the end of a row: as big as the row's cards, its words in the middle with an arrow. */
+function EndCard({
   rail,
+  width,
+  height,
+  onOpen,
+}: {
+  rail: RailJson;
+  width: number;
+  height: number;
+  onOpen: () => void;
+}) {
+  const sa = rail.seeAll;
+  const ink = sa.text?.color ?? '#ffffff';
+  return (
+    <button
+      type="button"
+      data-end-card
+      onClick={onOpen}
+      aria-label={sa.endCardLabel || 'View all'}
+      style={{
+        flex: '0 0 auto',
+        width,
+        height,
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        padding: 12,
+        border: '1px solid rgba(255,255,255,0.28)',
+        borderRadius: 8,
+        background: 'rgba(255,255,255,0.08)',
+        color: ink,
+        cursor: 'pointer',
+        fontFamily: sa.text?.fontFamily ?? 'inherit',
+        fontWeight: sa.text?.fontWeight ?? 700,
+        fontSize: sa.text?.fontSize ?? 15,
+        textTransform: sa.text?.textCase === 'uppercase' ? 'uppercase' : undefined,
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: 36,
+          height: 36,
+          borderRadius: '50%',
+          border: `1.5px solid ${ink}`,
+          fontSize: 20,
+          lineHeight: 1,
+        }}
+      >
+        ›
+      </span>
+      {sa.endCardLabel || 'View all'}
+    </button>
+  );
+}
+
+export function Rail({
+  rail: placed,
   blocks,
   onOpen,
   onAction,
   onSeeAll,
+  eager = false,
 }: {
   rail: RailJson;
   blocks: Record<string, Block>;
   onOpen: (title: Title, rail: RailJson) => void;
   onAction: (action: string, title: Title | null) => void;
   onSeeAll: (rail: RailJson) => void;
+  /** The page's first row: the cards on screen load their pictures at once, not lazily. */
+  eager?: boolean;
 }) {
   const dispatch = useAppDispatch();
+  // A chip rail: the row of chips above the cards, and the picked chip's titles in place of the rail's
+  // own (`railForChip`), so loading, "See all" and its count follow the chip. Each chip's titles stay
+  // loaded (kept by their address), and each keeps where its row was scrolled to.
+  const [pickedChip, setPickedChip] = useState<string | null>(null);
+  const chip = shownChip(placed, pickedChip);
+  const rail = railForChip(placed, chip);
+  const chipScroll = useRef<Record<string, number>>({});
   const block = rail.blockKey ? (blocks[rail.blockKey] ?? null) : null;
   const header = rail.headerKey ? (blocks[rail.headerKey] ?? null) : null;
   const footer = rail.footerKey ? (blocks[rail.footerKey] ?? null) : null;
-  const [inViewRef, inView] = useInView<HTMLElement>();
   const [widthRef, available] = useElementWidth<HTMLDivElement>();
+  // Watched only once the row is drawn at its real height (its width known): see `useInView`.
+  const [inViewRef, inView] = useInView<HTMLElement>({ enabled: available > 0 });
   const rowRef = useRef<HTMLDivElement>(null);
   const url = rail.source.contentUrl ?? '';
   const hasTitles = (rail.source.count ?? 0) > 0;
   const entry = useAppSelector((s) => s.pages.items[url]);
-
+  // Back on a chip: its row where it was left (a new chip starts at its first card).
   useEffect(() => {
-    if (inView && url && hasTitles) void dispatch(loadItems(url));
-  }, [inView, url, hasTitles, dispatch]);
+    if (chip && rowRef.current) rowRef.current.scrollLeft = chipScroll.current[chip.key] ?? 0;
+  }, [chip]);
+  const pickChip = (key: string) => {
+    if (chip && rowRef.current) chipScroll.current[chip.key] = rowRef.current.scrollLeft;
+    setPickedChip(key);
+  };
+
+  // The viewer's own rails (My list, Continue Watching) are asked for again each time their screen is
+  // shown, at once (not when in view): what was loaded before may be out of date, and an empty list
+  // kept from before draws nothing, so it would never come into view to be asked again. The titles
+  // already there stay on screen until the new ones come. Any other rail is asked once, when near.
+  const viewer = isViewerRail(rail);
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (!url || !hasTitles) return;
+    if (viewer && entry && !refreshed.current) {
+      refreshed.current = true;
+      void dispatch(refreshItems(url));
+      return;
+    }
+    if (inView) void dispatch(loadItems(url));
+    // `entry` only decides whether there is something to refresh; a change to it must not ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inView, url, hasTitles, viewer, dispatch]);
 
   // Nothing to show (`count` 0, no design), or titles that came back empty or failed: no room taken.
   if (!hasTitles || !block) return null;
@@ -159,6 +257,13 @@ export function Rail({
     items = items.slice(0, cols * rail.grid.maxRows);
   }
   const scrolls = layout === 'carousel' && !vertical;
+  // On the page's first row, the cards on screen when it opens (the ones across the lane, or the top two
+  // of a column) load their pictures at once; the rest of the row stays lazy, loaded as it is scrolled to.
+  const onScreen = !eager
+    ? 0
+    : vertical
+      ? 2
+      : Math.max(1, Math.ceil((lane - start) / Math.max(1, w + gap)));
   // TV: free room around the cards for the focus look (a focused card grows and glows).
   const inset = rl.focusInset;
   const t = rail.titleStyle;
@@ -295,6 +400,18 @@ export function Rail({
         {available > 0 && (
           <div style={paddingCss(body)}>
             {headerNode && <div style={{ marginBottom: headerGap }}>{headerNode}</div>}
+            {/* A chip rail: its chips between the title (or header design) and the cards. */}
+            {placed.chips && placed.chips.items.length > 0 && (
+              <ChipRow
+                chips={placed.chips.items}
+                selected={chip?.key ?? null}
+                onSelect={pickChip}
+                fontFamily={t.fontFamily ?? undefined}
+                paddingLeft={start}
+                paddingRight={end}
+                marginBottom={headerGap || 12}
+              />
+            )}
             <div
               ref={rowRef}
               style={{
@@ -319,10 +436,16 @@ export function Rail({
                   width={w}
                   height={h}
                   rank={i + 1}
+                  priority={i < onScreen ? 'eager' : 'lazy'}
                   onOpen={tappable ? (it) => onOpen(it, rail) : undefined}
                   onAction={onAction}
                 />
               ))}
+              {/* After the last card of a row that scrolls: only once its titles are here, and not when the
+                  tap goes nowhere. */}
+              {scrolls && rail.seeAll.endCard && loaded && rail.seeAll.tap?.type !== 'none' && (
+                <EndCard rail={rail} width={w} height={h} onOpen={() => onSeeAll(rail)} />
+              )}
             </div>
             {footer && spanning(footer)}
           </div>

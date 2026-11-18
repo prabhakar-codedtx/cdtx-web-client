@@ -271,6 +271,14 @@ export interface Slider {
   height: number | null;
   minWidth: number | null;
   cornerRadius: number | null;
+  /** Marks the bar draws at the title's ad breaks (`source: adBreaks`); absent when the atom has none. */
+  markers?: {
+    source: string;
+    shape: 'dot' | 'bar' | 'diamond' | string;
+    size: number | null;
+    color: string | null;
+    playedColor: string | null;
+  } | null;
 }
 
 /** One layer of a box atom, in drawing order. */
@@ -418,6 +426,28 @@ export interface Component {
   layoutRules: Rule[];
 }
 
+/**
+ * A card's video layer: which video (`preview` = the title's `previewVideoUrl`), where (`card`, or the
+ * inner image's box `inset`; `left` / `top` / `width` / `height` in designed px from the card's top-left),
+ * what starts it, the seconds the picture shows first, the fade over the picture (ms), its end, whether it
+ * starts muted, and where it sits among the card's layers (`zIndex`, on `stack`'s scale).
+ */
+export interface CardVideo {
+  source: 'preview' | string;
+  area: 'card' | 'inset' | string;
+  left: number | null;
+  top: number | null;
+  width: number | null;
+  height: number | null;
+  shapePolygon: Point[];
+  trigger: 'onScreen' | 'onFocus' | 'onHover' | string;
+  delaySec: number;
+  fadeMs: number;
+  end: 'loop' | 'showThumbnail' | 'stop' | string;
+  startMuted: boolean;
+  zIndex: number;
+}
+
 export interface Card {
   /** The designed size: what `contentFit` and a `designed` rail draw at. */
   width: number | null;
@@ -449,6 +479,8 @@ export interface Card {
         shapePolygon: Point[];
       })
     | null;
+  /** The video layer (CMS: Component builder → Video); null: the card has none. */
+  video?: CardVideo | null;
   /** Drawn over the picture, in order. */
   shade: Gradient[];
   border: Stroke | null;
@@ -514,6 +546,27 @@ export interface RailLayout {
   bodyPadding: Sides | null;
 }
 
+/** One chip of a chip rail (`CMS docs/client-contract/FILTERED-RAILS.md`): its own titles at `contentUrl`. */
+export interface RailChip {
+  /** `all` is the All chip. */
+  key: string;
+  /** Already in the viewer's language. */
+  label: string;
+  /** A picture drawn before the label (an actor's photo, a flag); null: text only. */
+  icon: string | null;
+  /** Its titles (never more than the rail's limit). */
+  count: number | null;
+  contentUrl: string;
+}
+
+/** A chip rail's row of chips: draw them in this order and select `default` first. */
+export interface RailChips {
+  /** language | genre | duration | year | actor | category | custom: a hint only. */
+  type: string | null;
+  default: string;
+  items: RailChip[];
+}
+
 export interface Rail {
   /** This placement on the page. */
   key: string;
@@ -562,6 +615,8 @@ export interface Rail {
     backdropDim?: number | null;
     arrowStyle?: 'circle' | 'chevron' | null;
     arrowPlacement?: 'inside' | 'outside' | null;
+    /** Play the title's `previewVideoUrl`, as the card's video layer (`card.video`) says. */
+    previewVideo?: boolean;
   } | null;
   tap: { card: TapAction; cards: Record<string, TapAction>; elements: Record<string, string> };
   railLayout: RailLayout;
@@ -576,6 +631,10 @@ export interface Rail {
     position?: 'left' | 'right' | null;
     /** Adds the rail's title count: "See all (10)". Absent: yes. */
     showCount?: boolean;
+    /** A "View all" card after the last card of a rail that scrolls (never a hero or a grid): the size of the
+     * rail's own cards, its words in `endCardLabel`, and a tap that does what `tap` says. */
+    endCard?: boolean;
+    endCardLabel?: string | null;
     /** Font, size, weight, case and `color`. */
     text?: TextStyle | null;
   };
@@ -590,6 +649,8 @@ export interface Rail {
     contentUrl: string | null;
     pageSize: number | null;
   };
+  /** A chip rail (`source.type: filtered`): its chips. Absent on any other rail; then `source` is used. */
+  chips?: RailChips | null;
 }
 
 export interface Page {
