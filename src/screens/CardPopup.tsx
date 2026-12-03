@@ -28,6 +28,7 @@ export function CardPopup({
   closing = false,
   exitMs = 0,
   onClose,
+  onClosed,
 }: {
   /** The card the pointer (or focus) is on. */
   anchor: HTMLElement;
@@ -46,6 +47,8 @@ export function CardPopup({
   closing?: boolean;
   exitMs?: number;
   onClose: (focusCard?: boolean | 'next') => void;
+  /** While `closing`: the opening has finished playing backwards, so it can go. */
+  onClosed?: () => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
@@ -141,6 +144,9 @@ export function CardPopup({
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
       onKeyDown={onKeyDown}
+      onTransitionEnd={(e) => {
+        if (closing && e.target === e.currentTarget && e.propertyName === 'width') onClosed?.();
+      }}
       style={{
         position: 'fixed',
         ...box,

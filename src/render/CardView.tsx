@@ -350,6 +350,19 @@ export function CardView({
   // wider than the design is for its height the box would stop short and leave a bare strip at the right.
   const spansWidth = (left: number | null, width: number | null) =>
     card.stretch?.width === 'screen' && card.width != null && (left ?? 0) <= 0 && (width ?? 0) >= card.width;
+  // A box nearly as wide as such a card (the hero's picture with a gutter at each side) goes across by the window's
+  // width, not the smaller factor: its gutters keep their share of the width and the box reaches the far one, instead
+  // of stopping two-thirds of the way across a window that is wider than the design is for its height. Its height
+  // and top still follow the card's one factor; the picture or video covers the box.
+  const across = (left: number | null, width: number | null): { left: number; width: number } | null => {
+    if (card.stretch?.width !== 'screen' || !card.width || width === null) return null;
+    if (spansWidth(left, width)) return { left: (left ?? 0) * fit, width: W };
+    if (width < card.width * WIDE_BOX) return null;
+    const kx = W / card.width;
+    return { left: (left ?? 0) * kx, width: width * kx };
+  };
+  const insetAcross = card.insetImage ? across(card.insetImage.left, card.insetImage.width) : null;
+  const videoAcross = card.video ? across(card.video.left, card.video.width) : null;
   const rootRef = useRef<HTMLDivElement>(null);
   const showParts = Boolean(title) || Boolean(standalone);
 
@@ -544,9 +557,9 @@ export function CardView({
             priority={priority}
             style={{
               position: 'absolute',
-              left: (inset.left ?? 0) * fit,
+              left: insetAcross ? insetAcross.left : (inset.left ?? 0) * fit,
               top: (inset.top ?? 0) * fit,
-              width: spansWidth(inset.left, inset.width) ? W : inset.width !== null ? inset.width * fit : undefined,
+              width: insetAcross ? insetAcross.width : inset.width !== null ? inset.width * fit : undefined,
               height: inset.height !== null ? inset.height * fit : undefined,
               ...objectFitCss(inset),
               clipPath: polygonCss(inset.shapePolygon),
@@ -576,9 +589,9 @@ export function CardView({
               card.video.width !== null &&
               card.video.height !== null
                 ? {
-                    left: (card.video.left ?? 0) * fit,
+                    left: videoAcross ? videoAcross.left : (card.video.left ?? 0) * fit,
                     top: (card.video.top ?? 0) * fit,
-                    width: spansWidth(card.video.left, card.video.width) ? W : card.video.width * fit,
+                    width: videoAcross ? videoAcross.width : card.video.width * fit,
                     height: card.video.height * fit,
                     clipPath: polygonCss(card.video.shapePolygon),
                   }
@@ -667,6 +680,9 @@ function rankCss(rank: NonNullable<Block['rank']>): CSSProperties {
 }
 
 const noop = () => undefined;
+
+/** The share of a screen-wide card's designed width from which a picture or video box goes across by the window's width. */
+const WIDE_BOX = 0.8;
 
 /** A Video atom's poster corners (`style.image.cornerRadiusFrac`, of the card's width, on its corners). */
 function cornerCss(atom: Atom, cardW: number): string | undefined {

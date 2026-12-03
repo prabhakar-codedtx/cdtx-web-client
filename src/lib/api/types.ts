@@ -948,10 +948,26 @@ export interface RailPopup {
   scaleLook?: boolean | null;
 }
 
+/**
+ * A card that widens while hovered or focused (`CLIENT-MOTION-GUIDE.md` §6): wider, never taller, by `width` px of the
+ * card's design (times the rail's card scale). `push`: the cards after it slide aside; `overlay`: it grows over them.
+ * `blockKey` (§6.7, sunnxt.com style): while expanded it is drawn with `blocks[blockKey]` (a wide card with the title's
+ * details and buttons) for the same title; unset: the card itself, wider (with its 16:9 picture when `swapImage` is `wide`).
+ */
+export interface RailMotionExpand {
+  mode?: 'push' | 'overlay' | string | null;
+  width?: number | null;
+  edgeFlip?: boolean | null;
+  swapImage?: 'wide' | string | null;
+  hideBadges?: boolean | null;
+  blockKey?: string | null;
+}
+
 export interface RailMotion {
   triggers?: string[];
   dwellMs?: number | null;
   timing?: { durationMs?: number | null; exitDurationMs?: number | null; easing?: number[] | null } | null;
   reducedMotion?: 'none' | 'fade' | 'full' | string | null;
   popup?: RailPopup | null;
+  expand?: RailMotionExpand | null;
 }

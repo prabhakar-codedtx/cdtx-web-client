@@ -234,6 +234,7 @@ export function HeroBanner({
   return (
     <section
       ref={ref}
+      data-hero=""
       aria-roledescription="carousel"
       aria-label={rail.title ?? undefined}
       style={{ position: 'relative', overflow: 'hidden', paddingTop: top, paddingBottom: bottom }}
