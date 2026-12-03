@@ -1,11 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type FocusEvent,
+  type RefObject,
 } from 'react';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { isViewerRail, loadItems, loadMoreItems, refreshItems } from '@/app/pagesSlice';
@@ -121,6 +123,92 @@ function scaledToHero(
         ? Math.min(0, rl.headerGap - follow * (heroHeight - design.height))
         : rl.headerGap,
   };
+}
+
+const noop = () => undefined;
+/** A cubic-bezier from the JSON's four points; anything else is linear. */
+const cssEasing = (e?: number[] | null): string => (e && e.length === 4 ? `cubic-bezier(${e.join(',')})` : 'linear');
+
+/** The bottom (viewport px) of the text on the hero that reads `title`: a rail's heading drawn on the hero. */
+function headingBottom(hero: HTMLElement, title: string): number | null {
+  const want = title.trim().toLowerCase();
+  const walk = document.createTreeWalker(hero, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.textContent?.trim().toLowerCase() !== want) continue;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const r = range.getBoundingClientRect();
+    if (r.height > 0) return r.bottom;
+  }
+  return null;
+}
+
+/**
+ * What the heading pull reads back from the row it moves (`useHeadingPull`): the gap drawn now, how many drawn places
+ * that gap is under (the title row, the header design: the row moves that many px for each px of gap; 0, nothing
+ * moves it), and the room to keep under the heading.
+ */
+function pullData(applied: number, moves: number, space: number) {
+  return { 'data-pull-gap': applied, 'data-pull-moves': moves, 'data-pull-space': space };
+}
+
+/**
+ * A rail drawn up beside the hero (`pullUp`) whose heading is a text on the hero (the rail's title, drawn by the hero's
+ * design): its cards go `space` px under that heading. The CMS's pull (`pullUp`, `pullFollow`) fits one window only:
+ * the heading moves with the hero's whole height and the rows above change with the width, so in another window the
+ * cards ran over the heading. This measures the gap (the header gap) that puts the row's top under the heading's text.
+ * `null`: no pull, or no such heading on the hero; the CMS's pull stands.
+ */
+function useHeadingPull(
+  title: string | null,
+  pulled: boolean,
+  rowRef: RefObject<HTMLDivElement | null>,
+  ready: boolean,
+): number | null {
+  const [pull, setPull] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+  const on = pulled && Boolean(title);
+
+  // After every render: measure, and set the gap again when the row is not where it should be. Once it is, the
+  // next measure finds nothing to move, so this settles at once.
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!on || !title || !row) return;
+    const applied = Number(row.dataset.pullGap) || 0;
+    const moves = Number(row.dataset.pullMoves) || 0;
+    const space = Number(row.dataset.pullSpace) || 0;
+    if (!moves) return;
+    const hero = row.closest('main')?.querySelector<HTMLElement>('[data-hero]');
+    const bottom = hero ? headingBottom(hero, title) : null;
+    const top = row.getBoundingClientRect().top;
+    // No heading on the hero (now): the CMS's own pull.
+    const next = bottom === null ? null : applied + (bottom + space - top) / moves;
+    if (next === null ? pull !== null : Math.abs(next - applied) > 0.5) setPull(next);
+  });
+
+  // The window, the hero or the rows above change size, or the hero's parts settle (layout rules, late fonts): again.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!on || !row) return;
+    const bump = () => setTick((t) => t + 1);
+    const main = row.closest('main');
+    const hero = main?.querySelector<HTMLElement>('[data-hero]');
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(bump) : null;
+    if (main) ro?.observe(main);
+    if (hero) ro?.observe(hero);
+    window.addEventListener('resize', bump);
+    const timers = [100, 400, 1200].map((ms) => window.setTimeout(bump, ms));
+    let live = true;
+    void document.fonts?.ready.then(() => live && bump());
+    return () => {
+      live = false;
+      ro?.disconnect();
+      window.removeEventListener('resize', bump);
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [on, ready, rowRef]);
+
+  return on ? pull : null;
 }
 
 /** An atom with the rail's own words in place of its text layer's, when the rail has some. */
@@ -399,6 +487,32 @@ export function Rail({
   const [pop, setPop] = useState<{ i: number; el: HTMLElement; closing?: boolean } | null>(null);
   const goneTimer = useRef<number | undefined>(undefined);
   const popTimer = useRef<number | undefined>(undefined);
+  // The pop-up of the card the pointer or focus just moved away from, onto another card: with `exit: reverse`
+  // it shrinks back into its own card while the new card's pop-up grows out of that one.
+  const [leaving, setLeaving] = useState<{ i: number; el: HTMLElement } | null>(null);
+  const leaveTimer = useRef<number | undefined>(undefined);
+  const popNow = useRef<typeof pop>(null);
+  useEffect(() => {
+    popNow.current = pop;
+  }, [pop]);
+  // The card that is expanded (`motion.expand`, §6): the one the pointer has rested on for `dwellMs`, or the one with
+  // keyboard focus. The one it leaves keeps its expanded design while it shrinks back (`shrinking`), so its box never
+  // shows empty space beside a narrow card.
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [shrinking, setShrinking] = useState<number | null>(null);
+  const expandTimer = useRef<number | undefined>(undefined);
+  const shrinkTimer = useRef<number | undefined>(undefined);
+  const expandedNow = useRef<number | null>(null);
+  useEffect(() => {
+    expandedNow.current = expanded;
+  }, [expanded]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(expandTimer.current);
+      window.clearTimeout(shrinkTimer.current);
+    },
+    [],
+  );
   // How it leaves is the rail's JSON: `reverse` plays the opening backwards over the exit time, anything else removes it at once.
   const exitMs = rail.motion?.popup?.exit === 'reverse' ? Math.max(0, rail.motion?.timing?.exitDurationMs ?? 0) : 0;
   const closePopup = useCallback(
@@ -414,7 +528,8 @@ export function Rail({
         if (!exitMs) return null;
         if (cur.closing) return cur;
         window.clearTimeout(goneTimer.current);
-        goneTimer.current = window.setTimeout(() => setPop((p) => (p?.closing ? null : p)), exitMs + 40);
+        // It goes when its reverse ends (`onClosed`); this is only in case that never comes.
+        goneTimer.current = window.setTimeout(() => setPop((p) => (p?.closing ? null : p)), exitMs + 1000);
         return { ...cur, closing: true };
       });
     },
@@ -424,6 +539,7 @@ export function Rail({
     () => () => {
       window.clearTimeout(popTimer.current);
       window.clearTimeout(goneTimer.current);
+      window.clearTimeout(leaveTimer.current);
     },
     [],
   );
@@ -468,6 +584,14 @@ export function Rail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inView, canLoad, url, hasTitles, viewer, missing, dispatch]);
 
+  // A rail drawn up beside the hero sits just under its heading on the hero (see `useHeadingPull`).
+  const headingPull = useHeadingPull(
+    rail.title,
+    Boolean(rail.railLayout.pullUp) && Boolean(hero),
+    rowRef,
+    available > 0 && Boolean(entry),
+  );
+
   // Nothing to show (`count` 0, no design), or titles that came back empty or failed: no room taken.
   if (!hasTitles || !block) return null;
   if (entry && (entry.status === 'failed' || (entry.status === 'ready' && (entry.data?.length ?? 0) === 0)))
@@ -483,7 +607,8 @@ export function Rail({
   const { w, h } = cardSize(rl, block, layout, lane, items.length);
   const gap = rl.gap ?? 0;
   // The space the editor set between the title (or a header design) and the cards.
-  const headerGap = rl.headerGap ?? 0;
+  // A rail drawn up beside the hero: the gap that puts its cards under its heading on the hero, when there is one.
+  const headerGap = headingPull ?? rl.headerGap ?? 0;
   const start = rl.start ?? 0;
   const end = rl.end ?? 0;
   const vertical = layout === 'carousel' && rl.direction === 'vertical';
@@ -606,18 +731,74 @@ export function Rail({
   const popupSpec = rail.motion?.popup ?? null;
   const popupDesign = popupSpec ? (blocks[popupSpec.blockKey] ?? null) : null;
   const popupOn = Boolean(popupSpec && popupDesign && rail.motion && canHover());
+  const popupMotion = rail.motion ?? null;
   const openPopup = (i: number, el: HTMLElement | null) => {
     if (!popupOn || !el || !items[i]) return;
     window.clearTimeout(popTimer.current);
     popTimer.current = window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('card-popup-open', { detail: rail.key }));
       window.clearTimeout(goneTimer.current);
+      // The open pop-up is not carried over to this card: it closes (playing backwards with `exit: reverse`,
+      // at once otherwise) and this card gets a pop-up of its own, which grows out of it.
+      const from = popNow.current;
+      if (from && from.i !== i && !from.closing && exitMs) {
+        window.clearTimeout(leaveTimer.current);
+        setLeaving({ i: from.i, el: from.el });
+        leaveTimer.current = window.setTimeout(() => setLeaving(null), exitMs + 1000);
+      } else {
+        setLeaving((l) => (l?.i === i ? null : l)); // back onto the card that was closing: it opens again
+      }
       setPop({ i, el });
     }, Math.max(0, rail.motion?.dwellMs ?? 0));
   };
   const leavePopup = () => {
     window.clearTimeout(popTimer.current);
     popTimer.current = window.setTimeout(() => closePopup(false), Math.max(0, rail.motion?.popup?.leaveGraceMs ?? 0));
+  };
+
+  // The expand (web, §6): the card the pointer rests on (after `dwellMs`) or the keyboard focuses grows wider, by
+  // `expand.width` design px times the rail's card scale. A pop-up wins over it (the server never sends both).
+  const expandSpec = rail.motion?.expand ?? null;
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const expandOn =
+    !popupOn &&
+    !tiles &&
+    layout === 'carousel' &&
+    !vertical &&
+    (expandSpec?.width ?? 0) > 0 &&
+    !(reduced && rail.motion?.reducedMotion === 'none');
+  const extra = expandOn ? Math.round((expandSpec!.width ?? 0) * (w / Math.max(1, block.card.width || w))) : 0;
+  // While expanded: the rail's expanded design (§6.7) for the same title; else the card itself, with its 16:9 picture
+  // when `swapImage` says so.
+  const expandDesign = expandOn && expandSpec?.blockKey ? (blocks[expandSpec.blockKey] ?? null) : null;
+  const wideOwn =
+    expandOn && !expandDesign && expandSpec?.swapImage === 'wide'
+      ? { ...block, card: { ...block.card, imageAspect: '0-16x9' } }
+      : block;
+  const overlay = expandSpec?.mode === 'overlay';
+  // Grows over the rail's time and curve; reduced motion ("fade") just switches.
+  const growMs = reduced ? 0 : Math.max(0, rail.motion?.timing?.durationMs ?? 180);
+  const shrinkMs = reduced ? 0 : Math.max(0, rail.motion?.timing?.exitDurationMs ?? 120);
+  const growCurve = cssEasing(rail.motion?.timing?.easing);
+  /** Card `i` expands (`null`: none). The one it leaves keeps its expanded design until it is narrow again. */
+  const expandTo = (i: number | null) => {
+    const from = expandedNow.current;
+    if (from === i) return;
+    if (from !== null) {
+      window.clearTimeout(shrinkTimer.current);
+      setShrinking(from);
+      shrinkTimer.current = window.setTimeout(() => setShrinking(null), shrinkMs + 40);
+    }
+    if (i !== null) setShrinking((s) => (s === i ? null : s));
+    setExpanded(i);
+  };
+  const expandAfterDwell = (i: number) => {
+    window.clearTimeout(expandTimer.current);
+    expandTimer.current = window.setTimeout(() => expandTo(i), Math.max(0, rail.motion?.dwellMs ?? 0));
+  };
+  const collapse = (i: number) => {
+    window.clearTimeout(expandTimer.current);
+    if (expandedNow.current === i) expandTo(null);
   };
 
   // The link beside the title, as the rail's `seeAll` says, unless a header or footer design draws it.
@@ -633,6 +814,9 @@ export function Rail({
   // any other style is at the left or right end of the title row.
   const inlineArrow = !!link && sa.style === 'arrow';
   const linkLeft = !inlineArrow && sa.position === 'left';
+  // The heading pull moves the row through the gap under the title row and under the header design: how many of
+  // them are drawn is how far the row moves for each px of gap (none drawn: nothing for it to move).
+  const pullMoves = ((!t.hidden && rail.title) || link ? 1 : 0) + (headerNode && available > 0 ? 1 : 0);
 
   return (
     <section
@@ -695,6 +879,7 @@ export function Rail({
             )}
             <div
               ref={rowRef}
+              {...pullData(headerGap, pullMoves, gap)}
               onScroll={scrolls ? checkRowEnd : undefined}
               onFocusCapture={scrolls ? onRowFocus : undefined}
               style={{
@@ -730,6 +915,49 @@ export function Rail({
                     onAction={onAction}
                   />
                 );
+                if (expandOn && item) {
+                  const open = expanded === i;
+                  // Drawn wide while open and while it shrinks back, so the box never shows a narrow card in a wide slot.
+                  const wide = open || shrinking === i;
+                  return (
+                    <div
+                      key={item.id}
+                      data-expanded={open || undefined}
+                      onPointerEnter={(e) => e.pointerType === 'mouse' && expandAfterDwell(i)}
+                      onPointerLeave={(e) => e.pointerType === 'mouse' && collapse(i)}
+                      onFocus={() => {
+                        window.clearTimeout(expandTimer.current);
+                        expandTo(i);
+                      }}
+                      onBlur={(e) => {
+                        // Focus moving onto the expanded card's own buttons keeps it open.
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) collapse(i);
+                      }}
+                      style={{
+                        position: 'relative',
+                        flex: 'none',
+                        width: open ? w + extra : w,
+                        height: h,
+                        overflow: 'hidden',
+                        zIndex: open ? 2 : undefined,
+                        // `push`: the slot itself widens, so the cards after it slide aside; `overlay`: it widens over them.
+                        marginRight: overlay && open ? -extra : 0,
+                        transition: `width ${open ? growMs : shrinkMs}ms ${growCurve}, margin-right ${open ? growMs : shrinkMs}ms ${growCurve}`,
+                      }}
+                    >
+                      <CardView
+                        block={wide ? (expandDesign ?? wideOwn) : block}
+                        title={item}
+                        width={wide ? w + extra : w}
+                        height={h}
+                        rank={i + 1}
+                        priority={i < onScreen ? 'eager' : 'lazy'}
+                        onOpen={tappable ? (it) => onOpen(it, rail) : undefined}
+                        onAction={onAction}
+                      />
+                    </div>
+                  );
+                }
                 if (!popupOn) return card;
                 // `display: contents` takes no place in the row: the wrapper only listens.
                 return (
@@ -782,23 +1010,39 @@ export function Rail({
           </div>
         )}
       </div>
-      {pop && popupOn && popupSpec && popupDesign && rail.motion && items[pop.i] && (
-        <CardPopup
-          anchor={pop.el}
-          cardDesignWidth={block?.card.width ?? 0}
-          spec={popupSpec}
-          design={popupDesign}
-          title={items[pop.i] as Title}
-          motion={rail.motion}
-          onOpen={tappable ? (it) => onOpen(it, rail) : undefined}
-          onAction={onAction}
-          onEnter={() => window.clearTimeout(popTimer.current)}
-          onLeave={leavePopup}
-          closing={pop.closing === true}
-          exitMs={exitMs}
-          onClose={closePopup}
-        />
-      )}
+      {popupOn &&
+        popupSpec &&
+        popupDesign &&
+        popupMotion &&
+        // One pop-up per card, keyed by its card: moving to another card mounts a new one, which grows out of
+        // that card, while the one it leaves (kept under its own key) plays its exit and goes.
+        [leaving, pop].map((p, n) => {
+          const leavingOne = n === 0;
+          if (!p || !items[p.i] || (leavingOne && p.i === pop?.i)) return null;
+          return (
+            <CardPopup
+              key={`popup-${p.i}`}
+              anchor={p.el}
+              cardDesignWidth={block?.card.width ?? 0}
+              spec={popupSpec}
+              design={popupDesign}
+              title={items[p.i] as Title}
+              motion={popupMotion}
+              onOpen={tappable ? (it) => onOpen(it, rail) : undefined}
+              onAction={onAction}
+              onEnter={leavingOne ? noop : () => window.clearTimeout(popTimer.current)}
+              onLeave={leavingOne ? noop : leavePopup}
+              closing={leavingOne || pop?.closing === true}
+              exitMs={exitMs}
+              onClose={leavingOne ? noop : closePopup}
+              onClosed={
+                leavingOne
+                  ? () => setLeaving((l) => (l?.i === p.i ? null : l))
+                  : () => setPop((cur) => (cur?.closing ? null : cur))
+              }
+            />
+          );
+        })}
     </section>
   );
 }
