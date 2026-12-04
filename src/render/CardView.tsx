@@ -392,25 +392,24 @@ export function CardView({
       .map((r) => toLayoutRule(r, fit))
       .filter((r): r is LayoutRule => r !== null);
   }, [block.layoutRules, placed, fit]);
-  const [solved, setSolved] = useState<{
-    boxes: Record<string, Box>;
-    naturals: Record<string, { w: number; h: number }>;
-  } | null>(null);
   // A button hidden or shown again (`hiddenActions`: the Sound button once the video plays) changes
   // a part's size: measure and solve again, or the part keeps the box it had with nothing in it.
   const ruleKey = `${block.id}|${W}|${H}|${fit}|${title?.id ?? ''}|${rules.length}|${hiddenActions?.join(',') ?? ''}`;
-  const lastKey = useRef(ruleKey);
+  // The boxes the rules gave, for the card as it was when they were solved (`key`). A card drawn
+  // differently since (another design, size or title: an expanded card) has none until it is measured
+  // again; nothing has to be cleared first, which never re-rendered when nothing had been solved yet.
+  const [solvedFor, setSolved] = useState<{
+    key: string;
+    boxes: Record<string, Box>;
+    naturals: Record<string, { w: number; h: number }>;
+  } | null>(null);
+  const solved = solvedFor?.key === ruleKey ? solvedFor : null;
   // A part grew or shrank (a description was opened): measure every part again and solve the rules.
   useLayoutEffect(() => {
     resolveAgain.current = () => setSolved(null);
   }, []);
 
   useLayoutEffect(() => {
-    if (lastKey.current !== ruleKey) {
-      lastKey.current = ruleKey;
-      setSolved(null); // measure again from each part's natural size
-      return;
-    }
     if (rules.length === 0 || solved !== null || !rootRef.current) return;
     const naturals: Record<string, { w: number; h: number }> = {};
     const items = placed.flatMap((p) => {
@@ -422,7 +421,11 @@ export function CardView({
       const o = originOf(p.frame, W, H, w, h);
       return [{ id: p.id, width: w, height: h, x: o.x, y: o.y }];
     });
-    setSolved({ boxes: resolveLayout({ parent: { width: W, height: H }, items, rules }).boxes, naturals });
+    setSolved({
+      key: ruleKey,
+      boxes: resolveLayout({ parent: { width: W, height: H }, items, rules }).boxes,
+      naturals,
+    });
   });
 
   // A late font changes how wide the text is: measure again once fonts are in.
