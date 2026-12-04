@@ -1,3 +1,4 @@
+import { RowArrows } from '@/screens/RowArrows';
 import {
   useCallback,
   useEffect,
@@ -896,6 +897,10 @@ export function Rail({
               />
             )}
             <div
+              className="ra-wrap"
+              style={{ position: 'relative', marginLeft: rl.pullUp ? start : undefined, marginRight: rl.pullUp ? end : undefined }}
+            >
+            <div
               ref={rowRef}
               {...pullData(headerGap, pullMoves, gap)}
               onScroll={scrolls ? checkRowEnd : undefined}
@@ -913,8 +918,6 @@ export function Rail({
                 // the window), instead of padding a row that spans the whole window.
                 paddingLeft: (rl.pullUp ? 0 : start) + (inset?.x ?? 0),
                 paddingRight: (rl.pullUp ? 0 : end) + (inset?.x ?? 0),
-                marginLeft: rl.pullUp ? start : undefined,
-                marginRight: rl.pullUp ? end : undefined,
                 paddingTop: inset?.y ?? undefined,
                 paddingBottom: inset?.y ?? undefined,
               }}
@@ -1031,6 +1034,18 @@ export function Rail({
                     onOpen={() => onSeeAll(rail)}
                   />
                 )}
+            </div>
+            {scrolls && !tiles && (
+              <RowArrows
+                rowRef={rowRef}
+                top={inset?.y ?? 0}
+                height={h}
+                pitch={w + gap}
+                more={hasMore}
+                hidden={expanded !== null}
+                watch={items.length}
+              />
+            )}
             </div>
             {footer && spanning(footer)}
           </div>
