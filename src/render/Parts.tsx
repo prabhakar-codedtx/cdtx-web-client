@@ -335,6 +335,11 @@ function BoxPart({ atom, ctx, style }: { atom: Atom; ctx: PartCtx; style?: CSSPr
   const content = layers.map((l, i) =>
     layerView(l, i, ctx, f ? (l.focusColor ?? f.color) : null, setTextOpen),
   );
+  // A button, or an icon with its label in a row (a "▶ Watch Now", a badge), is one line ("Watch Now", never
+  // "Watch / Now"): drawn smaller on a smaller card, its text can come a pixel past the room its padding
+  // leaves, and wrapping would double its height.
+  if (atom.action || (layout.direction !== 'column' && layers.some((l) => l.type === 'icon')))
+    css.whiteSpace = 'nowrap';
   if (!atom.action) return <div style={css}>{content}</div>;
   const act = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
