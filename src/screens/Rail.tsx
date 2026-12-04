@@ -808,7 +808,7 @@ export function Rail({
     const box = row.getBoundingClientRect();
     const padLeft = parseFloat(getComputedStyle(row).paddingLeft) || 0;
     const left = box.left + padLeft + i * (w + gap) - row.scrollLeft;
-    const visibleEnd = Math.min(box.right, window.innerWidth);
+    const visibleEnd = Math.min(box.right, document.documentElement.clientWidth || window.innerWidth);
     return left + w + extra > visibleEnd;
   };
   const expandAfterDwell = (i: number) => {
