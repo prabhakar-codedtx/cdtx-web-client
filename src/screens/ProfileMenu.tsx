@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
-import { useAppSelector } from '@/app/hooks';
-import { useLanguageScreen } from '@/lib/api/languageScreen';
-import { savedChoice } from '@/lib/language/choice';
-import { pickerOf, profileTypesOf } from '@/lib/profiles/launch';
 import { useProfiles } from '@/lib/profiles/profiles';
 
 /**
  * The round profile icon at the right end of the tab bar: a light circle with the person in it. It is
- * always there. When the CMS has Profiles ("Who's watching?") or the language screen on, it opens a
- * small menu with those places, each saying what is chosen now (the profile watching, the languages);
- * with neither on there is nothing to open and the icon only stands in the corner.
+ * always there. It opens a small menu with the places the viewer can go (Profiles, "Who's watching?"),
+ * each saying what is chosen now (the profile watching).
  *
  * It does not depend on the bar around it: the colours come from `look` (the CMS's navigation design),
  * else from the client's own tab bar variables.
@@ -131,16 +126,8 @@ const PersonIcon = () => (
   </Icon>
 );
 
-const GlobeIcon = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M3 12h18" />
-    <path d="M12 3c2.6 2.6 3.9 5.6 3.9 9S14.6 18.4 12 21c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z" />
-  </Icon>
-);
-
 interface Entry {
-  key: 'profiles' | 'language';
+  key: 'profiles' | 'account';
   label: string;
   value: string;
   to: string;
@@ -158,12 +145,8 @@ export function ProfileMenu({
   /** The sidebar's width, px, so its menu opens beside it. */
   sideWidth?: number;
 }) {
-  const launch = useAppSelector((s) => s.launch.launch);
-  const raw = launch?.raw;
-  const profilesOn = profileTypesOf(raw).length > 0 && pickerOf(raw) !== null;
   const { profiles, activeId } = useProfiles();
   const me = profiles.find((p) => p.id === activeId) ?? null;
-  const { screen } = useLanguageScreen(launch);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   // Open on the screen it was opened on: going anywhere else closes it, with no effect to do so.
@@ -187,28 +170,20 @@ export function ProfileMenu({
   }, [open]);
 
   const entries: Entry[] = [];
-  if (profilesOn) {
-    entries.push({
-      key: 'profiles',
-      label: 'Profiles',
-      value: me ? me.name : 'Who’s watching?',
-      to: '/profiles',
-      icon: <PersonIcon />,
-    });
-  }
-  if (screen) {
-    // What is chosen now, in the words the screen shows; the default language before any choice.
-    const codes = savedChoice()?.codes ?? [];
-    const picked = screen.languages.filter((l) => codes.includes(l.code));
-    const shown = picked.length > 0 ? picked : screen.languages.filter((l) => l.isDefault).slice(0, 1);
-    entries.push({
-      key: 'language',
-      label: 'Language',
-      value: shown.map((l) => l.nativeName ?? l.name).join(', ') || 'Choose',
-      to: '/language',
-      icon: <GlobeIcon />,
-    });
-  }
+  entries.push({
+    key: 'profiles',
+    label: 'Profiles',
+    value: me ? me.name : 'Who’s watching?',
+    to: '/profiles',
+    icon: <PersonIcon />,
+  });
+  entries.push({
+    key: 'account',
+    label: 'Account',
+    value: 'Profiles and languages',
+    to: '/account',
+    icon: <PersonIcon />,
+  });
 
   const face = me ? me.name.charAt(0).toUpperCase() : <PersonFilled />;
   return (

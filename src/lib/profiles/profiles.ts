@@ -9,8 +9,25 @@ export interface LocalProfile {
   /** Sent as `X-Profile-Id`: each profile keeps its own Continue Watching. */
   id: string;
   name: string;
-  /** A `profileTypes[].key` from the launch config. */
+  /** A `PROFILE_TYPES[].key` (`config.ts`): `adult` or `kids`. */
   type: string;
+  /** Asked on the profile form; kept in this browser only. */
+  gender?: Gender;
+  ageGroup?: AgeGroup;
+  /** Language codes the viewer picked, in the order picked (`lib/language/languages.ts`). */
+  languages?: string[];
+}
+
+export type Gender = 'male' | 'female' | 'nonbinary';
+export type AgeGroup = '18-24' | '25-34' | '35-44' | '44+';
+export const GENDERS: readonly Gender[] = ['male', 'female', 'nonbinary'];
+export const AGE_GROUPS: readonly AgeGroup[] = ['18-24', '25-34', '35-44', '44+'];
+
+/** What a profile form asks besides the name and kind. */
+export interface ProfileExtras {
+  gender?: Gender;
+  ageGroup?: AgeGroup;
+  languages?: string[];
 }
 
 interface State {
@@ -95,9 +112,9 @@ export function nameProblem(
 }
 
 /** Adds a profile and makes it the one watching. Returns it, or null when the name is not allowed. */
-export function addProfile(name: string, type: string): LocalProfile | null {
+export function addProfile(name: string, type: string, extras: ProfileExtras = {}): LocalProfile | null {
   if (nameProblem(name, state.profiles)) return null;
-  const profile: LocalProfile = { id: newId(), name: name.trim(), type };
+  const profile: LocalProfile = { id: newId(), name: name.trim(), type, ...extras };
   set({ profiles: [...state.profiles, profile], activeId: profile.id });
   return profile;
 }
@@ -107,12 +124,15 @@ export function chooseProfile(id: string): void {
 }
 
 /** Changes a profile's name and/or kind. Returns it, or null when it is not here or the name is not allowed. */
-export function updateProfile(id: string, change: { name?: string; type?: string }): LocalProfile | null {
+export function updateProfile(
+  id: string,
+  change: { name?: string; type?: string } & ProfileExtras,
+): LocalProfile | null {
   const current = state.profiles.find((p) => p.id === id);
   if (!current) return null;
   const name = change.name === undefined ? current.name : change.name.trim();
   if (nameProblem(name, state.profiles, id)) return null;
-  const next: LocalProfile = { ...current, name, type: change.type ?? current.type };
+  const next: LocalProfile = { ...current, ...change, name, type: change.type ?? current.type };
   set({ ...state, profiles: state.profiles.map((p) => (p.id === id ? next : p)) });
   return next;
 }
