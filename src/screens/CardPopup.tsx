@@ -4,6 +4,9 @@ import type { Block, RailMotion, RailPopup, Title } from '@/lib/api/types';
 import { CardView } from '@/render/CardView';
 import { FOCUSABLE, popupPosition, popupSize, type Box } from './cardPopupGeometry';
 
+/** Room kept between a pop-up and the screen's left and right edges, px. */
+const EDGE_MARGIN = 12;
+
 const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
 const cssEasing = (e?: number[] | null): string =>
   e && e.length === 4 ? `cubic-bezier(${e.join(',')})` : 'linear';
@@ -59,7 +62,10 @@ export function CardPopup({
   const rect = anchor.getBoundingClientRect();
   const k = rect.width / Math.max(1, cardDesignWidth || rect.width);
   const size = popupSize(spec, { width: design.card.width ?? 0, height: design.card.height ?? 0 }, k);
-  const bounds: Box = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  // The visible width (the page's scrollbar is not part of it), less a margin each side: a pop-up at the row's end
+  // slides back inside the screen and never ends flush with, or under, its edge.
+  const view = document.documentElement.clientWidth || window.innerWidth;
+  const bounds: Box = { left: EDGE_MARGIN, top: 0, width: Math.max(0, view - 2 * EDGE_MARGIN), height: window.innerHeight };
   const at = popupPosition(boxOf(rect), size, bounds, spec);
   const enter = Math.max(0, closing ? exitMs : (motion.timing?.durationMs ?? 0));
   // The look and the fades are the rail's JSON, (radius and shadow in screen px unless `scaleLook`); nothing here is the client's own.
