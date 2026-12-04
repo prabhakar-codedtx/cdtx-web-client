@@ -500,6 +500,9 @@ export function Rail({
   // shows empty space beside a narrow card.
   const [expanded, setExpanded] = useState<number | null>(null);
   const [shrinking, setShrinking] = useState<number | null>(null);
+  // The expanded card that grows to its left instead (`expand.edgeFlip`, §6.3): growing right would take it past the
+  // row's visible end (the last cards on screen), so it widens leftwards and, with `push`, the cards before it slide left.
+  const [flipped, setFlipped] = useState<number | null>(null);
   const expandTimer = useRef<number | undefined>(undefined);
   const shrinkTimer = useRef<number | undefined>(undefined);
   const expandedNow = useRef<number | null>(null);
@@ -790,7 +793,22 @@ export function Rail({
       shrinkTimer.current = window.setTimeout(() => setShrinking(null), shrinkMs + 40);
     }
     if (i !== null) setShrinking((s) => (s === i ? null : s));
+    setFlipped(i !== null && growsPastEnd(i) ? i : null);
     setExpanded(i);
+  };
+  /**
+   * Whether card `i`, widened to the right, would pass the row's visible end (`edgeFlip`, on unless the CMS turns it off).
+   * Measured from where the card sits at rest (every card of the row is `w` wide, `gap` apart), so a card that is
+   * shrinking back elsewhere in the row does not change the answer.
+   */
+  const growsPastEnd = (i: number): boolean => {
+    const row = rowRef.current;
+    if (!row || expandSpec?.edgeFlip === false || !extra) return false;
+    const box = row.getBoundingClientRect();
+    const padLeft = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    const left = box.left + padLeft + i * (w + gap) - row.scrollLeft;
+    const visibleEnd = Math.min(box.right, window.innerWidth);
+    return left + w + extra > visibleEnd;
   };
   const expandAfterDwell = (i: number) => {
     window.clearTimeout(expandTimer.current);
@@ -919,6 +937,11 @@ export function Rail({
                   const open = expanded === i;
                   // Drawn wide while open and while it shrinks back, so the box never shows a narrow card in a wide slot.
                   const wide = open || shrinking === i;
+                  // Near the row's end it grows to the left: its own box starts `extra` earlier, and with `push` the cards
+                  // before it slide left by as much (the cards after it stay where they are).
+                  const leftward = open && flipped === i;
+                  const slideLeft = !overlay && flipped !== null && expanded === flipped && i < flipped;
+                  const ms = open || slideLeft ? growMs : shrinkMs;
                   return (
                     <div
                       key={item.id}
@@ -941,8 +964,11 @@ export function Rail({
                         overflow: 'hidden',
                         zIndex: open ? 2 : undefined,
                         // `push`: the slot itself widens, so the cards after it slide aside; `overlay`: it widens over them.
-                        marginRight: overlay && open ? -extra : 0,
-                        transition: `width ${open ? growMs : shrinkMs}ms ${growCurve}, margin-right ${open ? growMs : shrinkMs}ms ${growCurve}`,
+                        // Grown to the left: the slot starts `extra` earlier and the cards after it do not move.
+                        marginLeft: leftward ? -extra : 0,
+                        marginRight: open && overlay && !leftward ? -extra : 0,
+                        transform: slideLeft ? `translateX(${-extra}px)` : undefined,
+                        transition: `width ${ms}ms ${growCurve}, margin ${ms}ms ${growCurve}, transform ${ms}ms ${growCurve}`,
                       }}
                     >
                       <CardView
