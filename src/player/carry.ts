@@ -15,7 +15,7 @@ export const playerCarryKey = (titleId: string) => `player:${titleId}`;
 
 export interface Carried {
   el: HTMLVideoElement;
-  /** Lets go of its source (an hls.js instance, or the address): called when the video is done with. */
+  /** Lets go of its source (a Shaka player, or the address): called when the video is done with. */
   release: () => void;
   /** Its second when it was handed on (the tap): where the next screen measures how far it went on from. */
   offeredAt?: number;

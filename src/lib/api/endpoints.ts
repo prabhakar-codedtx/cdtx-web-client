@@ -8,6 +8,8 @@ import type {
   NavBarStyle,
   NavPage,
   Page,
+  PlaybackBlock,
+  StreamInfo,
   Theme,
   Title,
 } from '@/lib/api/types';
@@ -333,6 +335,55 @@ export async function getTitle(id: string, ctx: DeliveryContext): Promise<Title 
   await progressSaved();
   const { data } = await http.get<Envelope<Title>>(`/v1/content/${encodeURIComponent(id)}`, { params: ctx });
   return data.data[0] ?? null;
+}
+
+/** What `getPlayback` found: the stream, a refusal with its reason, or nothing (no such endpoint yet). */
+export type PlaybackAnswer =
+  { kind: 'stream'; info: StreamInfo } | { kind: 'blocked'; reason: PlaybackBlock } | { kind: 'none' };
+
+/** Public test streams (one title packaged as DASH and HLS over the same chunks), for `VITE_PLAYBACK_MOCK`. */
+const MOCK_STREAM: StreamInfo = {
+  streams: {
+    dash: 'https://storage.googleapis.com/shaka-demo-assets/angel-one/dash.mpd',
+    hls: 'https://storage.googleapis.com/shaka-demo-assets/angel-one-hls/hls.m3u8',
+  },
+  expiresAt: null,
+};
+
+const BLOCKS: Record<number, PlaybackBlock> = { 401: 'signin', 451: 'region', 429: 'too_many_screens' };
+
+/**
+ * Where the viewer can play a title from (`GET /v1/playback/{id}`), once the server has checked they may:
+ * the title is published and available here, and for a paid title the profile holds a plan or rental.
+ * A server without the endpoint yet (404 with no envelope) answers `none`: the player falls back to the
+ * title's own `playback` addresses. `VITE_PLAYBACK_MOCK=on` (development builds only) answers every title
+ * with the public test streams, so the player can be built before the server has streams.
+ */
+export async function getPlayback(id: string, ctx: DeliveryContext): Promise<PlaybackAnswer> {
+  if (import.meta.env.DEV && import.meta.env.VITE_PLAYBACK_MOCK === 'on')
+    return { kind: 'stream', info: MOCK_STREAM };
+  try {
+    const { data } = await http.get<Envelope<StreamInfo>>(`/v1/playback/${encodeURIComponent(id)}`, {
+      params: ctx,
+    });
+    const info = data.data[0];
+    return info?.streams ? { kind: 'stream', info } : { kind: 'none' };
+  } catch (e) {
+    const res = (
+      e as { response?: { status?: number; data?: { reason?: string; data?: { reason?: string }[] } } }
+    ).response;
+    const status = res?.status;
+    if (status === 403) {
+      const reason = res?.data?.reason ?? res?.data?.data?.[0]?.reason;
+      const known: PlaybackBlock[] = ['subscribe', 'rent', 'rental_expired'];
+      return {
+        kind: 'blocked',
+        reason: known.includes(reason as PlaybackBlock) ? (reason as PlaybackBlock) : 'subscribe',
+      };
+    }
+    if (status && BLOCKS[status]) return { kind: 'blocked', reason: BLOCKS[status] };
+    return { kind: 'none' };
+  }
 }
 
 /**

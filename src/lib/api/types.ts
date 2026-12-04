@@ -191,6 +191,30 @@ export interface Playback {
   intro: { start: number; end: number } | null;
 }
 
+/**
+ * What `GET /v1/playback/{id}` answers when the viewer may watch: where the title plays from (DASH and
+ * HLS over the same chunks, or a plain file for a title without a stream), and the CMS's own subtitle
+ * files. `expiresAt` is null until the CDN signs links; then the client asks again before it.
+ */
+export interface StreamInfo {
+  streams: { dash?: string | null; hls?: string | null; mp4?: string | null };
+  expiresAt: string | null;
+  resumeAt?: number | null;
+  durationSeconds?: number | null;
+  subtitles?: {
+    id: string;
+    language: string;
+    label: string;
+    kind: string;
+    url: string;
+    isDefault?: boolean;
+  }[];
+}
+
+/** Why `GET /v1/playback/{id}` refused: the screen shows the matching message (sign in, subscribe...). */
+export type PlaybackBlock =
+  'signin' | 'subscribe' | 'rent' | 'rental_expired' | 'region' | 'too_many_screens';
+
 /** One title of a rail. An atom's `bind` and a meta row's `fields` name these keys. */
 export interface Title {
   id: string;
@@ -628,7 +652,12 @@ export interface Card {
         height: number | null;
         shapePolygon: Point[];
         /** The picture's own corner radii in design px; absent: square. */
-        cornerRadius?: { topLeft: number | null; topRight: number | null; bottomRight: number | null; bottomLeft: number | null } | null;
+        cornerRadius?: {
+          topLeft: number | null;
+          topRight: number | null;
+          bottomRight: number | null;
+          bottomLeft: number | null;
+        } | null;
       })
     | null;
   /** The video layer (CMS: Component builder → Video); null: the card has none. */
