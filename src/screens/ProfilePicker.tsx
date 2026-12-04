@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAppSelector } from '@/app/hooks';
 import { useDt } from '@/lib/device/useDt';
-import { pickerOf, profileTypesOf, type ProfileType } from '@/lib/profiles/launch';
+import { saveChoice } from '@/lib/language/choice';
+import { LanguagePicker } from '@/screens/LanguagePicker';
+import { PICKER as picker, PROFILE_TYPES as types, type ProfileType } from '@/lib/profiles/config';
 import {
   activeProfile,
   addProfile,
@@ -11,14 +12,18 @@ import {
   removeProfile,
   updateProfile,
   useProfiles,
+  AGE_GROUPS,
+  GENDERS,
+  type AgeGroup,
+  type Gender,
   type LocalProfile,
 } from '@/lib/profiles/profiles';
 
 /**
- * "Who's watching?": one tile per profile made on this browser, then a "+" that adds one (when the
- * CMS has it on and the browser holds fewer than `maxProfiles`). Everything written or measured here
- * comes from the launch config: the title and colours (`profilePicker`), the kinds a profile can be
- * (`profileTypes`), the "+" label, limit and questions (`profilePicker.addProfile`).
+ * "Who's watching?": one tile per profile made on this browser, then a "+" that adds one (while the
+ * browser holds fewer than `maxProfiles`). Everything written or measured here is the client's own
+ * (`lib/profiles/config.ts`): the title and colours, the kinds a profile can be, the "+" label,
+ * limit and questions.
  *
  * Choosing a profile, or adding one, reloads the app on its home screen: every page, rail and count
  * is then asked for as that kind of profile (`profileType`, added by `lib/api/client.ts`).
@@ -47,7 +52,7 @@ const CSS = `
   background: #f5b300; color: #111; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; }
 .pp-overlay { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center;
   padding: 16px; background: rgba(0,0,0,0.7); }
-.pp-dialog { width: min(520px, 100%); max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 28px;
+.pp-dialog { width: min(600px, 100%); max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 28px;
   border-radius: 14px; background: #16181f; color: #fff; display: flex; flex-direction: column; gap: 20px; }
 .pp-dialog h2 { margin: 0; font-size: 24px; }
 .pp-field { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; }
@@ -60,6 +65,12 @@ const CSS = `
   border: 2px solid transparent; background: none; color: #ccccd9; font: inherit; cursor: pointer; }
 .pp-type[aria-checked="true"] { border-color: #fff; color: #fff; }
 .pp-type:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pp-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.pp-choice { flex: 1 1 0; min-width: 96px; height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #3a3d4a;
+  background: #0b0d12; color: #ccccd9; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.pp-choice[aria-checked="true"] { background: #fff; color: #111; border-color: #fff; }
+.pp-choice:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pp-hint { margin: -4px 0 0; font-size: 12px; color: #8a8a99; }
 .pp-error { margin: 0; color: #ff8a8a; font-size: 13px; }
 .pp-actions { display: flex; justify-content: flex-end; gap: 12px; }
 .pp-btn { height: 44px; padding: 0 22px; border-radius: 8px; border: 0; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
@@ -124,24 +135,12 @@ function Face({
 }
 
 export function ProfilePicker() {
-  const raw = useAppSelector((s) => s.launch.launch?.raw);
   const phone = useDt() === 'mobile';
-  const picker = useMemo(() => pickerOf(raw), [raw]);
-  const types = useMemo(() => profileTypesOf(raw), [raw]);
   const { profiles } = useProfiles();
   const [adding, setAdding] = useState(false);
   const [managing, setManaging] = useState(false);
   const [editing, setEditing] = useState<LocalProfile | null>(null);
   const navigate = useNavigate();
-
-  // The device can only show what the server sent: without profile kinds there is nothing to pick.
-  if (!picker || types.length === 0) {
-    return (
-      <div role="status" style={{ padding: 48 }}>
-        Profiles are not available right now.
-      </div>
-    );
-  }
 
   const typeOf = (p: LocalProfile) => types.find((t) => t.key === p.type);
   const open = (id: string) => {
@@ -305,6 +304,9 @@ function ProfileDialog({
 }) {
   const [name, setName] = useState(profile?.name ?? '');
   const [type, setType] = useState(profile?.type ?? (types.find((t) => t.isDefault) ?? types[0]!).key);
+  const [gender, setGender] = useState<Gender | undefined>(profile?.gender);
+  const [ageGroup, setAgeGroup] = useState<AgeGroup | undefined>(profile?.ageGroup);
+  const [languages, setLanguages] = useState<string[]>(profile?.languages ?? []);
   const [touched, setTouched] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -320,8 +322,14 @@ function ProfileDialog({
   const save = () => {
     setTouched(true);
     if (problem) return;
-    const made = profile ? updateProfile(profile.id, { name, type }) : addProfile(name, type);
-    if (made) onSaved(made);
+    const adult = !types.find((t) => t.key === type)?.kids;
+    const extras = { gender: adult ? gender : undefined, ageGroup: adult ? ageGroup : undefined, languages };
+    const made = profile ? updateProfile(profile.id, { name, type, ...extras }) : addProfile(name, type, extras);
+    if (!made) return;
+    // The first language picked is the one every call is made in, for the profile that is watching.
+    if (languages.length > 0 && (!profile || profile.id === activeProfile()?.id))
+      saveChoice({ codes: languages, skipped: false });
+    onSaved(made);
   };
 
   return (
@@ -376,6 +384,49 @@ function ProfileDialog({
             </div>
           </fieldset>
         )}
+        {!types.find((t) => t.key === type)?.kids && (
+          <>
+            <fieldset className="pp-field">
+              <legend>How do you identify?</legend>
+              <div className="pp-choices" role="radiogroup" aria-label="How do you identify?">
+                {GENDERS.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    role="radio"
+                    aria-checked={gender === g}
+                    className="pp-choice"
+                    onClick={() => setGender(g)}
+                  >
+                    {g === 'male' ? 'Male' : g === 'female' ? 'Female' : 'Non-Binary'}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="pp-field">
+              <legend>What is your age?</legend>
+              <div className="pp-choices" role="radiogroup" aria-label="What is your age?">
+                {AGE_GROUPS.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    role="radio"
+                    aria-checked={ageGroup === a}
+                    className="pp-choice"
+                    onClick={() => setAgeGroup(a)}
+                  >
+                    {a === '44+' ? '44+ years' : `${a} years`}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </>
+        )}
+        <fieldset className="pp-field">
+          <legend>Pick your language(s)</legend>
+          <p className="pp-hint">Get a personalised experience on the app. The first one you pick is the main language.</p>
+          <LanguagePicker value={languages} onChange={setLanguages} />
+        </fieldset>
         {confirming && profile ? (
           <>
             <p className="pp-confirm" role="alert">

@@ -5,8 +5,8 @@ import { store } from '@/app/store';
 import { Shell } from '@/screens/Shell';
 import { DetailDialog } from '@/screens/DetailDialog';
 import { DetailRoute, TabRoute } from '@/screens/Routes';
-import { LanguageRoute } from '@/screens/LanguageRoute';
 import { ProfilePicker } from '@/screens/ProfilePicker';
+import { AccountScreen } from '@/screens/AccountScreen';
 import { PlayerScreen } from '@/player/PlayerScreen';
 import { SeeAllScreen } from '@/screens/SeeAllScreen';
 
@@ -25,8 +25,8 @@ function AppRoutes() {
       <Routes location={background ?? location}>
         <Route element={<Shell />}>
           <Route index element={<TabRoute />} />
-          <Route path="language" element={<LanguageRoute />} />
           <Route path="profiles" element={<ProfilePicker />} />
+          <Route path="account" element={<AccountScreen />} />
           <Route path="p/:slug" element={<TabRoute />} />
           <Route path="title/:type/:id" element={<DetailRoute />} />
           <Route path="play/:type/:id" element={<PlayerScreen />} />
