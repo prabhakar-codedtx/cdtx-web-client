@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { CardVideo, VideoPlayback } from '@/lib/api/types';
 import type { VideoClock } from '@/player/handoff';
-import { attachSource } from '@/player/hls';
+import { attachStream, preloadShaka } from '@/player/engine';
 import { adopt, done, forget, giveBack, isOffered, offer, orphan, type Carried } from '@/player/carry';
 
 /**
@@ -13,8 +13,8 @@ import { adopt, done, forget, giveBack, isOffered, offer, orphan, type Carried }
  * (browsers only start a video by itself when it is muted: refused, it starts muted).
  *
  * It waits while the card is off screen or the tab is hidden, and is not played at all for a viewer who
- * asked for less motion or to save data. A video that fails fades out: the picture is back. An MP4 or an
- * HLS stream (`.m3u8`, through hls.js: `attachSource`).
+ * asked for less motion or to save data. A video that fails fades out: the picture is back. An MP4 as it
+ * is, or a DASH / HLS stream (`.mpd`, `.m3u8`) through the engine (`attachStream`).
  *
  * The video element is made here, not by React, so it can be carried (`carry.ts`): handed on to the next
  * screen showing the same title (the detail page the hero opens), where it goes on playing at the same
@@ -187,12 +187,14 @@ export function HeroPreview({
   // The picture first: the video is added only after the delay, while the card can be seen.
   useEffect(() => {
     if (!allowed || started || gone || !active) return;
+    // The player library loads while the picture shows, so the video starts the moment the delay is up.
+    preloadShaka();
     const t = window.setTimeout(() => setStarted(true), Math.max(0, layer.delaySec) * 1000);
     return () => window.clearTimeout(t);
   }, [allowed, started, gone, active, layer.delaySec]);
 
-  // Once started: the element and its address. An MP4 as it is, an HLS stream (`.m3u8`) through hls.js,
-  // starting at its lowest quality. One that cannot play: the picture.
+  // Once started: the element and its address. An MP4 as it is; a stream (`.mpd`, `.m3u8`) through the
+  // engine in preview mode (starts low, never sharper than its box). One that cannot play: the picture.
   useEffect(() => {
     if (!started || gone || away || video.current) return;
     const el = document.createElement('video');
@@ -214,7 +216,7 @@ export function HeroPreview({
       setGone(true);
       setShown(false);
     };
-    take({ el, release: attachSource(el, src, { preview: true, onFail: fail }) });
+    take({ el, release: attachStream(el, src, { preview: true, onFail: fail }) });
   }, [started, gone, away, src, take]);
 
   // Gone (failed, or faded back to the picture): the element goes too.
@@ -276,7 +278,8 @@ export function HeroPreview({
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    if (v.style.transition !== 'none' || !shown) v.style.transition = `opacity ${Math.max(0, layer.fadeMs)}ms ease`;
+    if (v.style.transition !== 'none' || !shown)
+      v.style.transition = `opacity ${Math.max(0, layer.fadeMs)}ms ease`;
     v.style.opacity = shown ? '1' : '0';
   }, [shown, own, layer.fadeMs]);
 

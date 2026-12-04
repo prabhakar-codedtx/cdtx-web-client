@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showToast } from '@/app/uiSlice';
@@ -7,8 +7,12 @@ import { useElementWidth, useViewportHeight } from '@/lib/device/useElementWidth
 import { imageFor } from '@/lib/render/fields';
 import { PlayerControls, type PlayerFacts } from '@/player/PlayerControls';
 import { demoOn, useDemoMedia } from '@/player/demo';
-import { attachSource } from '@/player/hls';
+import { deviceClassOf, streamsOf, type EngineError, type EngineSource } from '@/player/engine';
+import { useEngine } from '@/player/useEngine';
 import { useMedia } from '@/player/useMedia';
+import type { PlaybackBlock } from '@/lib/api/types';
+import { useDt } from '@/lib/device/useDt';
+import { chosenLocale } from '@/lib/language/choice';
 import { useAds } from '@/player/useAds';
 import { useCarriedIn } from '@/player/useCarriedIn';
 import { useTitlePlayback } from '@/player/useTitlePlayback';
@@ -22,10 +26,20 @@ import { useShowNav } from '@/screens/navVisibility';
  * as `surface.fit` says (`cover`: the whole window, edges cropped; `contain`, or unset: all of it, with
  * bars where the shapes differ). With no published layout the browser's own player is shown.
  *
- * The stream is the title's playback address (its quality or audio language), else its `previewVideoUrl`;
- * without either the title's picture stands in and the controls drive an empty player. MP4 or HLS
- * (`.m3u8`, through hls.js: `attachSource`).
+ * The stream is the title's own (`GET /v1/playback/{id}`: DASH and HLS over the same chunks, played by
+ * Shaka, DASH where the browser can and HLS on iPhone/iPad), else its `playback` addresses (a file per
+ * quality or audio language), else its `previewVideoUrl`; without any the title's picture stands in and
+ * the controls drive an empty player. Every address goes through the engine (`player/engine`).
  */
+/** What the viewer is told when the server will not let them play the title. */
+const BLOCK_MESSAGES: Record<PlaybackBlock, string> = {
+  signin: 'Sign in to watch this title.',
+  subscribe: 'Subscribe to watch this title.',
+  rent: 'Rent this title to watch it.',
+  rental_expired: 'Your rental of this title has ended.',
+  region: "This title isn't available in your region.",
+  too_many_screens: 'Too many screens are playing on this account. Stop one and try again.',
+};
 /** Next episode is offered in the last this-many seconds; when the video ends the next one starts. */
 const UP_NEXT_SECONDS = 20;
 
@@ -67,10 +81,37 @@ export function PlayerScreen() {
   const viewportH = useViewportHeight();
   const surfaceRef = useRef<HTMLDivElement>(null);
   const own = useMedia(video, title?.durationSeconds ?? null);
+
+  // Development only (`npm run dev`): `?video=<address>` plays that file or stream (`.mp4`, `.mpd`, `.m3u8`)
+  // for a title with no stream of its own, so the player and its ads can be tried. A production build has no
+  // such override.
+  const trial = import.meta.env.DEV ? new URLSearchParams(location.search).get('video') : null;
+  const override = trial ?? handoff?.src ?? null;
+  const previewUrl = title?.previewVideoUrl ?? null;
+  const { ready: offerReady, source: offerSource } = offer;
+  const source = useMemo<EngineSource | null>(() => {
+    if (override) return { streams: streamsOf(override) };
+    if (offerReady) return offerSource;
+    return previewUrl ? { streams: streamsOf(previewUrl) } : null;
+  }, [override, offerReady, offerSource, previewUrl]);
+  // The stream into the `<video>`: the engine picks DASH or HLS for this device and loads it. A new quality
+  // or language that is its own file swaps it; where it was carries on (`useTitlePlayback`).
+  const dt = useDt();
+  const onEngineError = useCallback((e: EngineError) => say(e.message), [say]);
+  const engine = useEngine(
+    offer.blocked ? null : video,
+    offer.blocked ? null : source,
+    { device: deviceClassOf(dt), audioLanguage: chosenLocale().slice(0, 2) },
+    onEngineError,
+  );
   // demo only (`demo.ts`): Paper Kingdoms without playback data of its own is shown with sample data.
   const demo = demoOn(id) && !offer.ready;
   const sample = useDemoMedia(own, demo, say);
-  const media = useMemo(() => (offer.ready ? offer.extend(own) : sample), [offer, own, sample]);
+  const media = useMemo(
+    () => (offer.ready ? offer.extend(own, engine) : sample),
+    [offer, own, sample, engine],
+  );
+  const failed = own.failed ?? engine.error?.message ?? null;
   const [adVideo, setAdVideo] = useState<HTMLVideoElement | null>(null);
   const adMedia = useMedia(adVideo, null);
 
@@ -109,23 +150,17 @@ export function PlayerScreen() {
     [dispatch],
   );
 
-  // Development only (`npm run dev`): `?video=<address>` plays that file for a title with no stream of its own,
-  // so the player and its ads can be tried. A production build has no such override.
-  const trial = import.meta.env.DEV ? new URLSearchParams(location.search).get('video') : null;
-  const src = trial ?? handoff?.src ?? (offer.ready ? offer.src : (title?.previewVideoUrl ?? undefined));
   const poster = imageFor(title, '0-16x9') ?? undefined;
-  // The stream into the `<video>`: an MP4 as it is, an HLS stream (`.m3u8`) through hls.js, with a
-  // signed stream's signature on every piece. A new quality or language swaps it; where it was carries
-  // on (`useTitlePlayback`, on the new stream's `loadedmetadata`).
-  useEffect(() => {
-    if (!video || !src) return;
-    return attachSource(video, src, { onFail: () => say('This video cannot be played.') });
-  }, [video, src, say]);
   // The title's ad breaks (pre-roll, mid-rolls, post-roll): an ad plays in its own video over this one.
   // Carried on from a card's video: no pre-roll first, and breaks before where it carries on count as played.
   // Unless the CMS says the pre-roll plays first ("Ad before the player").
   const skipAds = handoff !== null && handoff.preroll !== 'play';
-  const ads = useAds(id, video, Boolean(src), skipAds ? { carryFrom: handoff?.at ?? 0 } : undefined);
+  const ads = useAds(
+    id,
+    video,
+    Boolean(source) && !offer.blocked,
+    skipAds ? { carryFrom: handoff?.at ?? 0 } : undefined,
+  );
   // The card's playing video itself, over the player until the stream underneath takes over (`useCarriedIn`).
   const [attachCarried, carriedOn] = useCarriedIn(id, video, handoff);
   const ad = ads.ad;
@@ -192,25 +227,40 @@ export function PlayerScreen() {
                 objectFit: config?.surface.fit ?? 'contain',
                 background: '#000',
               }}
-            >
-              {offer.subtitleFiles.map((t) => (
-                <track
-                  key={t.id}
-                  id={t.id}
-                  kind="subtitles"
-                  srcLang={t.language}
-                  label={t.label}
-                  src={t.src}
-                />
-              ))}
-            </video>
+            />
+            {/* The server will not let this viewer play the title: why, over the poster. */}
+            {offer.blocked && (
+              <div
+                role="alert"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: 26,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 24,
+                  background: 'rgba(0, 0, 0, 0.6)',
+                  color: '#ffffff',
+                  fontSize: 18,
+                  textAlign: 'center',
+                }}
+              >
+                {BLOCK_MESSAGES[offer.blocked]}
+              </div>
+            )}
             {/* The card's video, carried on: over the stream until it takes over. Drawn before the
                 controls, so they stay on top. */}
             {handoff && (
               <div
                 ref={attachCarried}
                 aria-hidden
-                style={{ position: 'absolute', inset: 0, pointerEvents: 'none', display: carriedOn ? 'block' : 'none' }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  pointerEvents: 'none',
+                  display: carriedOn ? 'block' : 'none',
+                }}
               />
             )}
             {/* Waiting for the video's data: a ring round the centre, so a pressed Play is never a
@@ -241,7 +291,7 @@ export function PlayerScreen() {
                 <style>{'@keyframes cdtx-spin { to { transform: rotate(360deg); } }'}</style>
               </div>
             )}
-            {own.failed && (
+            {failed && (
               <div
                 role="alert"
                 style={{
@@ -259,7 +309,7 @@ export function PlayerScreen() {
                   textAlign: 'center',
                 }}
               >
-                {own.failed}
+                {failed}
               </div>
             )}
             {ad && (
