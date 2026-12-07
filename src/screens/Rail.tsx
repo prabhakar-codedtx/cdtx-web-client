@@ -894,6 +894,8 @@ export function Rail({
                 paddingLeft={start}
                 paddingRight={end}
                 marginBottom={headerGap || 12}
+                design={placed.chips.blockKey ? (blocks[placed.chips.blockKey] ?? null) : null}
+                style={placed.chips.style}
               />
             )}
             <div
