@@ -1,5 +1,7 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
-import type { RailChip } from '@/lib/api/types';
+import type { Block, RailChip, RailChipStyle } from '@/lib/api/types';
+import { DEFAULT_CHIP_STYLE, tileTitle } from '@/lib/render/chips';
+import { CardView } from '@/render/CardView';
 
 /**
  * A chip rail (`CMS docs/client-contract/FILTERED-RAILS.md`): the row of chips above the cards. The
@@ -15,7 +17,13 @@ export function ChipRow({
   paddingLeft,
   paddingRight,
   marginBottom,
+  design,
+  style,
 }: {
+  /** How the plain chips look (`chips.style`); null: the built-in look. */
+  style?: RailChipStyle | null;
+  /** The Content Block each chip is drawn with (`chips.blockKey`); null: the plain chip. */
+  design?: Block | null;
   chips: RailChip[];
   selected: string | null;
   onSelect: (key: string) => void;
@@ -25,6 +33,7 @@ export function ChipRow({
   marginBottom: number;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const look: RailChipStyle = { ...DEFAULT_CHIP_STYLE, ...style };
   if (chips.length === 0) return null;
 
   // Left / right move between chips (a tablist): the remote's D-pad on a TV browser, arrows on a keyboard.
@@ -45,7 +54,7 @@ export function ChipRow({
       onKeyDown={onKeyDown}
       style={{
         display: 'flex',
-        gap: 8,
+        gap: design ? 8 : look.chipsGap,
         overflowX: 'auto',
         scrollbarWidth: 'none',
         paddingLeft,
@@ -55,19 +64,57 @@ export function ChipRow({
     >
       {chips.map((c, i) => {
         const on = c.key === selected;
-        const style: CSSProperties = {
+        if (design) {
+          // A chip designed in the builder: the design at its own size, the picked one ringed. It is only
+          // drawn (no tap of its own): the button picks it.
+          const w = design.card.width ?? 120;
+          const h = design.card.height ?? 40;
+          return (
+            <button
+              key={c.key}
+              ref={(el) => {
+                buttons.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              aria-label={c.label}
+              tabIndex={on ? 0 : -1}
+              onClick={() => onSelect(c.key)}
+              style={{
+                flex: '0 0 auto',
+                width: w,
+                height: h,
+                padding: 0,
+                border: 0,
+                background: 'none',
+                cursor: 'pointer',
+                borderRadius: 8,
+                outline: on ? '2px solid #ffffff' : 'none',
+                outlineOffset: 2,
+                opacity: on ? 1 : 0.78,
+              }}
+            >
+              <span style={{ display: 'block', pointerEvents: 'none' }}>
+                <CardView block={design} title={tileTitle(c)} width={w} height={h} rank={i + 1} priority="eager" />
+              </span>
+            </button>
+          );
+        }
+        const box: CSSProperties = {
           display: 'inline-flex',
+          flexDirection: look.picturePosition === 'top' ? 'column' : look.picturePosition === 'right' ? 'row-reverse' : 'row',
           alignItems: 'center',
-          gap: 6,
+          gap: look.gap,
           flex: '0 0 auto',
-          padding: '6px 14px',
-          borderRadius: 8,
-          border: `1px solid ${on ? '#ffffff' : 'rgba(255,255,255,0.22)'}`,
-          background: on ? '#ffffff' : 'rgba(255,255,255,0.08)',
-          color: on ? '#000000' : '#e8e8ee',
+          padding: `${look.paddingY}px ${look.paddingX}px`,
+          borderRadius: look.radius,
+          border: `${look.borderWidth}px solid ${on ? look.selectedBorder : look.border}`,
+          background: on ? look.selectedFill : look.fill,
+          color: on ? look.selectedText : look.text,
           fontFamily,
-          fontSize: 13,
-          fontWeight: on ? 700 : 500,
+          fontSize: look.fontSize,
+          fontWeight: on ? look.selectedFontWeight : look.fontWeight,
           lineHeight: 1.2,
           whiteSpace: 'nowrap',
           cursor: 'pointer',
@@ -83,13 +130,19 @@ export function ChipRow({
             aria-selected={on}
             tabIndex={on ? 0 : -1}
             onClick={() => onSelect(c.key)}
-            style={style}
+            style={box}
           >
-            {c.icon && (
+            {look.picture && c.icon && (
               <img
                 src={c.icon}
                 alt=""
-                style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }}
+                style={{
+                  width: look.pictureSize,
+                  height: look.pictureSize,
+                  borderRadius:
+                    look.pictureShape === 'circle' ? '50%' : look.pictureShape === 'rounded' ? Math.round(look.pictureSize * 0.2) : 0,
+                  objectFit: 'cover',
+                }}
               />
             )}
             {c.label}
