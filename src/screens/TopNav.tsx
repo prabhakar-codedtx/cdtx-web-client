@@ -4,6 +4,7 @@ import { useAppSelector } from '@/app/hooks';
 import { path } from '@/lib/api/endpoints';
 import { PRODUCT } from '@/lib/config';
 import { ProfileMenu } from '@/screens/ProfileMenu';
+import { SearchButton } from '@/screens/SearchButton';
 import { NAV_HEIGHT } from '@/screens/navMetrics';
 import { useNavShown } from '@/screens/navVisibility';
 import { StyledNav } from '@/screens/StyledNav';
@@ -77,7 +78,10 @@ export function TopNav() {
 function HiddenNavBack() {
   const navigate = useNavigate();
   const location = useLocation();
-  const ownBack = location.pathname.startsWith('/list/') || location.pathname.startsWith('/play/');
+  const ownBack =
+    location.pathname.startsWith('/list/') ||
+    location.pathname.startsWith('/play/') ||
+    location.pathname === '/search';
   // `default`: the app was opened at this address; there is nothing of it to go back to.
   if (ownBack || location.key === 'default') return null;
   const look = {
@@ -295,8 +299,11 @@ function ClientNav() {
           </NavLink>
         ))
       )}
-      {/* The icon at the right: a menu with Profiles ("Who's watching?") and Language. */}
-      <ProfileMenu />
+      {/* At the right: Search, then a menu with Profiles ("Who's watching?") and Language. */}
+      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <SearchButton />
+        <ProfileMenu />
+      </div>
     </nav>
   );
 }

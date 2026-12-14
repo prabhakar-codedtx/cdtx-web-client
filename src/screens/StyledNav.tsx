@@ -5,6 +5,7 @@ import type { NavBarStyle, NavBarText, NavFade, NavPage } from '@/lib/api/types'
 import { rgba } from '@/lib/render/paint';
 import { sidebarMetrics } from '@/screens/navMetrics';
 import { ProfileMenu, type MenuLook } from '@/screens/ProfileMenu';
+import { SearchButton } from '@/screens/SearchButton';
 
 /**
  * The tab bar as the CMS designed it (Design System → Navigation; `GET {tabsURL}` → `style`, for
@@ -101,8 +102,18 @@ export function StyledNav({
     ink: style.itemColor ?? '#ffffff',
     surface: style.background.color ?? '#14141b',
   };
+  // Search, then the profile icon, at the bar's end.
   const profile = (
-    <ProfileMenu look={look} where={side ? 'side' : bottom ? 'bottom' : 'top'} sideWidth={sideWidth} />
+    <div
+      style={
+        side
+          ? { marginTop: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }
+          : { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }
+      }
+    >
+      <SearchButton ink={look.ink} />
+      <ProfileMenu look={look} where={side ? 'side' : bottom ? 'bottom' : 'top'} sideWidth={sideWidth} />
+    </div>
   );
 
   const bar: CSSProperties = {

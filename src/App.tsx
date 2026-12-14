@@ -9,6 +9,7 @@ import { ProfilePicker } from '@/screens/ProfilePicker';
 import { AccountScreen } from '@/screens/AccountScreen';
 import { PlayerScreen } from '@/player/PlayerScreen';
 import { SeeAllScreen } from '@/screens/SeeAllScreen';
+import { SearchScreen } from '@/screens/SearchScreen';
 
 /**
  * The routes. When details open as a dialog the navigation carries the screen the viewer was on
@@ -31,6 +32,7 @@ function AppRoutes() {
           <Route path="title/:type/:id" element={<DetailRoute />} />
           <Route path="play/:type/:id" element={<PlayerScreen />} />
           <Route path="list/:slug/:key" element={<SeeAllScreen />} />
+          <Route path="search" element={<SearchScreen />} />
           <Route path="*" element={<TabRoute />} />
         </Route>
       </Routes>
