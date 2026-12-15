@@ -5,6 +5,7 @@ import { createLogger } from '@/lib/logger/logger';
 import type { Envelope } from '@/lib/api/types';
 import { isLogtoOn } from '@/lib/auth/config';
 import { accessToken, refresh } from '@/lib/auth/identity';
+import { signInRequired } from '@/lib/auth/required';
 
 const log = createLogger('api');
 
@@ -85,6 +86,9 @@ http.interceptors.response.use(
       original._retried = true;
       if (await refresh()) return http(original);
     }
+    // Still refused: the server wants a signed-in viewer (none, or the session ended). Send them to sign in.
+    if (isLogtoOn && error.response?.status === 401)
+      signInRequired(Boolean(original?.headers?.Authorization));
     const envelope = error.response?.data;
     const message = envelope?.header?.message ?? error.message;
     log.error(`✕ ${error.config?.url}`, { status: error.response?.status, message });
