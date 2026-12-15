@@ -34,12 +34,15 @@ const TAB_NAMES: Record<string, string> = {
 const tabName = (type: string) =>
   TAB_NAMES[type] ?? type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, ' ');
 
-/** The line under a title: an episode names its show and number (many episodes share a name). */
+/**
+ * The line under a title: an episode names its show and number (many episodes share a name); a
+ * season says it is a season of its show (the API's type label calls it "Shows", like the show).
+ */
 function noteOf(t: Title): string {
   const show = (t as Title & { seriesName?: string | null }).seriesName;
-  const parts =
-    t.type === 'episode' && show ? [show, t.episodeLabel] : [t.typeLabel ?? t.type, t.releaseYear];
-  return parts.filter(Boolean).join(' · ');
+  if (t.type === 'episode' && show) return [show, t.episodeLabel].filter(Boolean).join(' · ');
+  if (t.type === 'season') return ['Season', show, t.releaseYear].filter(Boolean).join(' · ');
+  return [t.typeLabel ?? t.type, t.releaseYear].filter(Boolean).join(' · ');
 }
 
 /** The picture of a title for a tile: its portrait (2x3) if it has one, else the first picture. */
