@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { signOutEverywhere } from '@/lib/auth/identity';
+import { useSession } from '@/lib/auth/useSession';
 import { saveChoice, savedChoice } from '@/lib/language/choice';
 import { languageNames } from '@/lib/language/languages';
 import { PROFILE_TYPES } from '@/lib/profiles/config';
@@ -40,6 +42,7 @@ const CSS = `
  */
 export function AccountScreen() {
   const { profiles, activeId } = useProfiles();
+  const { signedIn, role } = useSession();
   const active = profiles.find((p) => p.id === activeId) ?? null;
   const saved = active?.languages ?? savedChoice()?.codes ?? [];
   const [codes, setCodes] = useState<string[]>(saved);
@@ -57,7 +60,23 @@ export function AccountScreen() {
       <div className="ac-in">
         <h1>Account</h1>
 
-        <Link className="ac-card" to="/login?next=/account">
+        {signedIn && (
+          <div className="ac-card">
+            <span>
+              <strong>Signed in</strong>
+              {role && <small>{role}</small>}
+            </span>
+            <button type="button" className="ac-btn" onClick={signOutEverywhere}>
+              Sign out
+            </button>
+          </div>
+        )}
+
+        <Link
+          className="ac-card"
+          to="/login?next=/account"
+          style={signedIn ? { display: 'none' } : undefined}
+        >
           <span>
             <strong>My Account</strong>
             <small>Sign in to see your account</small>
@@ -80,7 +99,11 @@ export function AccountScreen() {
                 const kids = PROFILE_TYPES.find((t) => t.key === p.type)?.kids === true;
                 return (
                   <li key={p.id}>
-                    <Link to="/profiles" aria-label={p.name} style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <Link
+                      to="/profiles"
+                      aria-label={p.name}
+                      style={{ textDecoration: 'none', color: 'inherit' }}
+                    >
                       <span className={kids ? 'ac-face kids' : 'ac-face'} aria-hidden>
                         {p.name.charAt(0).toUpperCase()}
                       </span>

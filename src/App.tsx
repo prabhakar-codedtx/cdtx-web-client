@@ -7,6 +7,8 @@ import { DetailDialog } from '@/screens/DetailDialog';
 import { DetailRoute, TabRoute } from '@/screens/Routes';
 import { ProfilePicker } from '@/screens/ProfilePicker';
 import { AccountScreen } from '@/screens/AccountScreen';
+import { LoginScreen } from '@/screens/LoginScreen';
+import { CallbackScreen } from '@/screens/CallbackScreen';
 import { PlayerScreen } from '@/player/PlayerScreen';
 import { SeeAllScreen } from '@/screens/SeeAllScreen';
 import { SearchScreen } from '@/screens/SearchScreen';
@@ -28,6 +30,8 @@ function AppRoutes() {
           <Route index element={<TabRoute />} />
           <Route path="profiles" element={<ProfilePicker />} />
           <Route path="account" element={<AccountScreen />} />
+          <Route path="login" element={<LoginScreen />} />
+          <Route path="callback" element={<CallbackScreen />} />
           <Route path="p/:slug" element={<TabRoute />} />
           <Route path="title/:type/:id" element={<DetailRoute />} />
           <Route path="play/:type/:id" element={<PlayerScreen />} />
