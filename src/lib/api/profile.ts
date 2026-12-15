@@ -1,15 +1,19 @@
-import { tokenClaims } from '@/lib/auth/identity';
+import { isLogtoOn } from '@/lib/auth/config';
+import { hasSession, tokenClaims } from '@/lib/auth/identity';
 import { activeProfile } from '@/lib/profiles/profiles';
 
 /**
  * The viewer, for the API, sent as `X-Profile-Id` on every call (`client.ts`). It is what the server
  * keeps Continue Watching and the watchlist by. Never put in a URL.
  *
- *  1. The profile watching (one made with "+", `lib/profiles`): each keeps its own Continue Watching.
- *  2. Otherwise the signed-in person's id, from the Logto + identity access token (`userId`).
- *  3. Otherwise null: a guest. The header is left off and the server keeps nothing for them.
+ * With sign-in on (`VITE_AUTH_PROVIDER=logto`) the viewer is always the signed-in person:
+ *  1. The profile watching, one of THIS person's own (profiles are kept per user, `lib/profiles`).
+ *  2. Otherwise the person's id, from the identity access token (`userId`).
+ *  Not signed in: null. The header is left off and the server keeps nothing for a guest.
  *
- * Nothing is made up or kept in this browser any more: the old random per-browser id
+ * With sign-in off: the profile watching, else null.
+ *
+ * Nothing is made up or kept as an id in this browser: the old random per-browser id
  * (`cdtx.profileId` in localStorage) is gone, and is removed from browsers that still have it.
  */
 
@@ -23,8 +27,9 @@ try {
   // Storage blocked: nothing to clear.
 }
 
-/** The id of the profile watching, else the signed-in person's id, else null (a guest). */
+/** The viewer's id, or null (a guest). */
 export function profileId(): string | null {
+  if (isLogtoOn && !hasSession()) return null;
   const chosen = activeProfile();
   if (chosen) return chosen.id;
   const userId = tokenClaims()?.userId;

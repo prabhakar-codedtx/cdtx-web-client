@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { hasSession, tokenClaims } from '@/lib/auth/identity';
 
 /**
  * The profiles made on this browser: a name and the kind (the CMS's profile type `key`) each, and
@@ -35,8 +36,13 @@ interface State {
   activeId: string | null;
 }
 
-const KEY = 'cdtx.profiles';
-const ACTIVE = 'cdtx.activeProfile';
+// Whose profiles these are. Signing in or out reloads the page (`CallbackScreen`, `signOutEverywhere`),
+// so this is decided once, when the page loads. Each signed-in person has their own copy, so a new
+// user never inherits the previous person's profiles (and with them their Continue Watching). Someone
+// not signed in keeps the original keys.
+const owner = hasSession() ? (tokenClaims()?.userId ?? 'signed-in') : null;
+const KEY = owner ? `cdtx.profiles.${owner}` : 'cdtx.profiles';
+const ACTIVE = owner ? `cdtx.activeProfile.${owner}` : 'cdtx.activeProfile';
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
