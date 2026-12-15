@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { onSignInRequired } from '@/lib/auth/required';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { boot } from '@/app/launchSlice';
 import { clearToast } from '@/app/uiSlice';
@@ -8,6 +9,7 @@ import { useDt } from '@/lib/device/useDt';
 import { useFonts } from '@/lib/useFonts';
 import { TopNav } from '@/screens/TopNav';
 import { PageSkeleton } from '@/render/Skeleton';
+import { StatusScreen } from '@/render/StatusScreen';
 
 /**
  * The frame every screen sits in: it starts the client (launch config, then the tabs), holds the tab
@@ -16,14 +18,28 @@ import { PageSkeleton } from '@/render/Skeleton';
 export function Shell() {
   const dispatch = useAppDispatch();
   const dt = useDt();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
   const { status, error, launch, theme } = useAppSelector((s) => s.launch);
   const toast = useAppSelector((s) => s.ui.toast);
+  // The sign-in screens need no storefront: they draw even when the server refuses everyone else.
+  const onAuthScreen = pathname === '/login' || pathname === '/callback';
 
   // Start, and ask again for the tabs when the window changes into or out of a phone's width.
   useEffect(() => {
-    void dispatch(boot());
-  }, [dispatch, dt]);
+    if (!onAuthScreen) void dispatch(boot());
+  }, [dispatch, dt, onAuthScreen]);
+
+  // The server wants a signed-in viewer (a 401 that renewing could not fix): go and sign in, and come back here.
+  useEffect(
+    () =>
+      onSignInRequired((hadSession) => {
+        if (onAuthScreen) return;
+        const next = encodeURIComponent(pathname + search);
+        navigate(`/login?next=${next}${hadSession ? '&expired=1' : ''}`, { replace: true });
+      }),
+    [navigate, onAuthScreen, pathname, search],
+  );
 
   useFonts(theme);
 
@@ -44,33 +60,34 @@ export function Shell() {
     return () => window.clearTimeout(t);
   }, [toast, dispatch]);
 
+  if (onAuthScreen) return <Outlet />;
   if (status === 'failed') {
     return (
-      <div role="alert">
-        <strong>The storefront could not be loaded.</strong>
-        <span>{error}</span>
-        <button type="button" onClick={() => void dispatch(boot())}>
-          Try again
-        </button>
-      </div>
+      <StatusScreen
+        role="alert"
+        title="The storefront could not be loaded."
+        detail={error}
+        action={{ label: 'Try again', onClick: () => void dispatch(boot()) }}
+      />
     );
   }
   // Before the app has started there is no tab bar either: the skeleton draws a stand-in.
   if (!launch) return <PageSkeleton dt={dt} bar />;
   if (launch.maintenanceEnabled) {
     return (
-      <div role="status">
-        <strong>We will be back soon.</strong>
-        <span>{launch.maintenanceMessage ?? 'The service is under maintenance.'}</span>
-      </div>
+      <StatusScreen
+        title="We will be back soon."
+        detail={launch.maintenanceMessage ?? 'The service is under maintenance.'}
+      />
     );
   }
   if (launch.forceUpdate) {
     return (
-      <div role="status">
-        <strong>An update is required.</strong>
-        <span>Please reload to get the latest version.</span>
-      </div>
+      <StatusScreen
+        title="An update is required."
+        detail="Please reload to get the latest version."
+        action={{ label: 'Reload', onClick: () => window.location.reload() }}
+      />
     );
   }
   return (

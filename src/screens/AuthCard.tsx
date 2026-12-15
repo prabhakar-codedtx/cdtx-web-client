@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { NAV_HEIGHT } from '@/screens/navMetrics';
 
 export const AUTH_CSS = `
-.au { box-sizing: border-box; min-height: 100vh; padding: ${NAV_HEIGHT + 32}px 24px 64px; background: #0b0d12; color: #fff;
-  display: flex; align-items: flex-start; justify-content: center; }
+.au { box-sizing: border-box; min-height: 100vh; padding: 24px; background: #0b0d12; color: #fff;
+  font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  display: flex; align-items: center; justify-content: center; }
 .au-card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 16px; padding: 28px 24px;
   border-radius: 16px; background: #16181f; }
 .au-card h1 { margin: 0; font-size: 24px; }

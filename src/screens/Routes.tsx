@@ -6,6 +6,7 @@ import { DETAIL_SCREEN } from '@/lib/api/endpoints';
 import { DialogRoomContext } from '@/lib/device/dialogContext';
 import { useDt } from '@/lib/device/useDt';
 import { DetailSkeleton, PageSkeleton } from '@/render/Skeleton';
+import { StatusScreen } from '@/render/StatusScreen';
 import { PageScreen } from '@/screens/PageScreen';
 import { defaultShown, useShowNav } from '@/screens/navVisibility';
 
@@ -27,7 +28,7 @@ function Screen({ slug, contentId, type }: { slug: string | undefined; contentId
     if (slug) void dispatch(loadPage({ slug, contentId, type }));
   }, [slug, contentId, type, dt, viewerVersion, dispatch]);
 
-  if (!slug) return <div>There is nothing to show yet.</div>;
+  if (!slug) return <StatusScreen title="There is nothing to show yet." inDialog={inDialog} />;
   // Keyed by the device too: a page asked for as another device is another page, so the rows the old one
   // had added below (asked for as the old device) are not kept under the new one.
   if (entry?.data)
@@ -42,13 +43,13 @@ function Screen({ slug, contentId, type }: { slug: string | undefined; contentId
     );
   if (entry?.status === 'failed') {
     return (
-      <div role="alert">
-        <strong>
-          {entry.code === 404 ? "This screen isn't available." : 'This screen could not be loaded.'}
-        </strong>
-        <span>{entry.error}</span>
-        <Link to="/">Back to the start</Link>
-      </div>
+      <StatusScreen
+        role="alert"
+        inDialog={inDialog}
+        title={entry.code === 404 ? "This screen isn't available." : 'This screen could not be loaded.'}
+        detail={entry.error}
+        action={{ label: 'Back to the start', to: '/' }}
+      />
     );
   }
   // The page is on its way: the shapes of a title's page (or of a storefront) take its place.
