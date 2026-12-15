@@ -64,6 +64,8 @@ const CSS = `
   border-radius: 8px; padding: 0 10px 0 16px; height: 48px; color: #ffffffb3; }
 .srch-box:focus-within { border-color: #ffffff80; }
 .srch-box input::placeholder { color: #ffffff8c; }
+/* The browser's own clear (x) for type="search" (Chrome, Safari, Edge): we draw our own. */
+.srch-box input::-webkit-search-cancel-button, .srch-box input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
 .srch-mic[aria-pressed="true"] { color: #fff; background: #e11d48; animation: srch-pulse 1.2s ease-in-out infinite; }
 @keyframes srch-pulse { 0%, 100% { box-shadow: 0 0 0 0 #e11d4880; } 50% { box-shadow: 0 0 0 8px #e11d4800; } }
 .srch-box.listening { border-color: #e11d48; }
