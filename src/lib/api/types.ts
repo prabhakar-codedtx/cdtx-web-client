@@ -750,6 +750,31 @@ export interface RailChip {
   tap?: TapAction | null;
 }
 
+/** How the plain chips of a row look (`chips.style`): all of it is the CMS's, the client only draws it. */
+export interface RailChipStyle {
+  picture: boolean;
+  pictureSize: number;
+  pictureShape: 'circle' | 'rounded' | 'square' | string;
+  picturePosition: 'left' | 'top' | 'right' | string;
+  radius: number;
+  paddingX: number;
+  paddingY: number;
+  /** Between a chip's picture and its label. */
+  gap: number;
+  /** Between chips. */
+  chipsGap: number;
+  borderWidth: number;
+  fontSize: number;
+  fontWeight: number;
+  selectedFontWeight: number;
+  text: string;
+  fill: string;
+  border: string;
+  selectedText: string;
+  selectedFill: string;
+  selectedBorder: string;
+}
+
 /** A chip rail's row of chips: draw them in this order and select `default` first. */
 export interface RailChips {
   /** language | genre | duration | year | actor | category | custom: a hint only. */
@@ -759,6 +784,11 @@ export interface RailChips {
    * cards, each a tile drawn with the rail's own card design (its label as the title, its `icon` as the
    * picture), opening its `tap`. */
   display?: 'chips' | 'cards' | string | null;
+  /** `chips`: a key of the page's `blocks`: the design each chip is drawn with (its `label` as the title,
+   * its `icon` as the picture), at the design's own size. Null or absent: the plain chip. */
+  blockKey?: string | null;
+  /** `chips` without a `blockKey`: how the plain chip looks. Null or absent: the built-in look (`DEFAULT_CHIP_STYLE`). */
+  style?: RailChipStyle | null;
   /** `cards`: the grid rail a tile's titles open in, as `seeAll.collection`. Null: the app's own grid. */
   collection?: Rail | null;
   items: RailChip[];

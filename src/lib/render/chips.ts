@@ -1,4 +1,4 @@
-import type { Rail, RailChip, Title } from '@/lib/api/types';
+import type { Rail, RailChip, RailChipStyle, Title } from '@/lib/api/types';
 
 /**
  * A chip rail (`CMS docs/client-contract/FILTERED-RAILS.md`): which chip's titles are shown, and the
@@ -75,3 +75,26 @@ export function railForTile(rail: Rail, chip: RailChip): Rail {
     tap: { ...rail.tap, collection: null },
   };
 }
+
+/** The look a row of chips has when the server sends no `style` (an older server, or none set): the one the chips always had. */
+export const DEFAULT_CHIP_STYLE: RailChipStyle = {
+  picture: true,
+  pictureSize: 20,
+  pictureShape: 'circle',
+  picturePosition: 'left',
+  radius: 8,
+  paddingX: 14,
+  paddingY: 6,
+  gap: 6,
+  chipsGap: 8,
+  borderWidth: 1,
+  fontSize: 13,
+  fontWeight: 500,
+  selectedFontWeight: 700,
+  text: '#e8e8ee',
+  fill: '#ffffff14',
+  border: '#ffffff38',
+  selectedText: '#000000',
+  selectedFill: '#ffffff',
+  selectedBorder: '#ffffff',
+};
