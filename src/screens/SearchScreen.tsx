@@ -211,7 +211,11 @@ function voiceProblem(error: string): string | null {
   switch (error) {
     case 'not-allowed':
     case 'service-not-allowed':
-      return 'Microphone access is blocked. Allow the microphone for this site in the browser, then tap the mic again.';
+      // The browser asks once; after a "Block" it refuses without asking again until the site setting is changed.
+      return 'Microphone is blocked for this site. Tap the icon next to the address, turn Microphone on (Allow), then tap the mic again.';
+    case 'insecure':
+      // Browsers only offer the microphone to https pages (and localhost); elsewhere they refuse without asking.
+      return 'Voice search needs a secure (https) connection. Open the site over https, or type your search.';
     case 'audio-capture':
       return 'No microphone was found on this device.';
     case 'no-speech':
@@ -444,6 +448,11 @@ export function SearchScreen() {
     if (!Speech) return;
     if (listening) {
       listener.current?.stop();
+      return;
+    }
+    // On http (other than localhost) the browser never shows its "Allow microphone?" question: say why at once.
+    if (!window.isSecureContext) {
+      setVoiceNote(voiceProblem('insecure'));
       return;
     }
     const l = new Speech();
