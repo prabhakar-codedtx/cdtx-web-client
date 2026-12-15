@@ -87,6 +87,14 @@ export default defineConfig(({ mode }) => {
     proxy: {
       '/v1': { target: apiTarget, changeOrigin: true, secure: true },
       '/image': { target: apiTarget, changeOrigin: true, secure: true },
+      // Sign-in: identity has no CORS yet, so the browser calls /identity on this origin and the dev
+      // server forwards it (prefix removed) to the identity service.
+      '/identity': {
+        target: env.VITE_IDENTITY_PROXY_TARGET || 'http://localhost:3002',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/identity/, ''),
+      },
     },
   },
   };
