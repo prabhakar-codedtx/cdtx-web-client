@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import styled, { keyframes } from 'styled-components';
+import { rankBoxCss } from './rank';
 import type { Atom, Block, Card, Component, Frame, LayoutItem, Rule, Title } from '@/lib/api/types';
 import { imageSrc } from '@/lib/render/fields';
 import { fitOf } from '@/lib/render/units';
@@ -478,14 +479,12 @@ export function CardView({
     ...extra,
   });
 
+  // The numeral in front goes above every part of the card.
+  const topZ = Math.max(0, ...placed.map((p) => p.z ?? 0), ...card.stack.map((s) => s.zIndex ?? 0));
   const numeral = block.rank && rank !== undefined && (
     <div
       aria-hidden
-      style={{
-        position: 'absolute',
-        zIndex: block.rank.layer === 'back' ? -1 : undefined,
-        ...rankCss(block.rank),
-      }}
+      style={rankBoxCss(block.rank, H, topZ)}
     >
       {rank}
     </div>
@@ -660,26 +659,6 @@ export function CardView({
       {!behind && numeral}
     </Root>
   );
-}
-
-/**
- * The rank numeral as `block.rank` says: its colour, painted solid, as an outline, or with its
- * gradient. The JSON sends no size, font or place for it, so none is set here.
- */
-function rankCss(rank: NonNullable<Block['rank']>): CSSProperties {
-  const color = rgba(rank.color);
-  if (rank.style === 'outline')
-    return { color: 'transparent', WebkitTextStrokeColor: color } as CSSProperties;
-  if (rank.style === 'gradient' && rank.gradient) {
-    return {
-      backgroundImage: gradientCss(rank.gradient),
-      WebkitBackgroundClip: 'text',
-      backgroundClip: 'text',
-      color: 'transparent',
-      WebkitTextFillColor: 'transparent',
-    } as CSSProperties;
-  }
-  return { color };
 }
 
 const noop = () => undefined;

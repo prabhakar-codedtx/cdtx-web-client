@@ -25,6 +25,7 @@ import { useElementWidth, useViewportHeight } from '@/lib/device/useElementWidth
 import { useInView } from '@/lib/device/useInView';
 import { logLoading } from '@/lib/debug/loadingLog';
 import { CardView } from '@/render/CardView';
+import { rankBleed, rankDrop } from '@/render/rank';
 import { CardPopup } from './CardPopup';
 import { FOCUSABLE, canHover } from './cardPopupGeometry';
 import { warmPopupPictures } from './popupPreload';
@@ -916,10 +917,12 @@ export function Rail({
                 // A rail drawn beside the hero is a column: its row begins `start` in from the window's left and stops
                 // `end` short of its right (the cards scroll inside that column, never under the hero's text or past
                 // the window), instead of padding a row that spans the whole window.
-                paddingLeft: (rl.pullUp ? 0 : start) + (inset?.x ?? 0),
+                // A rank numeral hangs past the first card's left edge and a little under its bottom: the row scrolls,
+                // so it would be cut off unless the row gives it room.
+                paddingLeft: (rl.pullUp ? 0 : start) + (inset?.x ?? 0) + rankBleed(block?.rank, h),
                 paddingRight: (rl.pullUp ? 0 : end) + (inset?.x ?? 0),
                 paddingTop: inset?.y ?? undefined,
-                paddingBottom: inset?.y ?? undefined,
+                paddingBottom: (inset?.y ?? 0) + rankDrop(block?.rank, h) || undefined,
               }}
             >
               {items.map((item, i) => {

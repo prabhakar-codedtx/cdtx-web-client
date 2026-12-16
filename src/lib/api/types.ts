@@ -695,6 +695,8 @@ export interface Block {
     color: string | null;
     gradient: Gradient | null;
     layer: string | null;
+    /** How much of the numeral's width sits on the card, 0-100 (the rest is past its left edge). Missing: 50. */
+    insidePct?: number | null;
   } | null;
 }
 
