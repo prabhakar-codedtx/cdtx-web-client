@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Title } from '@/lib/api/types';
 import {
-  SUGGEST_MIN_LENGTH,
   getRecommended,
   getSearchResults,
   getSuggestions,
@@ -14,14 +13,11 @@ import {
   type TrendingSearch,
 } from '@/lib/api/search';
 import { getDeliveryContext } from '@/lib/device/deviceContext';
+import { useSearchSettings } from '@/lib/search/settings';
 import { addRecent, clearRecent, cleanSearch, readRecent, removeRecent } from '@/lib/search/recent';
 import { Img } from '@/render/Img';
 import { useShowNav } from '@/screens/navVisibility';
 import { useTitleActions } from '@/screens/useTitleActions';
-
-/** How long typing pauses before suggestions are asked for. */
-const SUGGEST_DELAY_MS = 250;
-const TRENDING_SHOWN = 20;
 
 const TAB_NAMES: Record<string, string> = {
   all: 'All',
@@ -297,6 +293,7 @@ export function SearchScreen() {
   const [focused, setFocused] = useState(!q);
   const [trending, setTrending] = useState<TrendingSearch[]>([]);
   const [recent, setRecent] = useState<string[]>(readRecent);
+  const cms = useSearchSettings(getDeliveryContext());
   // Each answer is kept with what it answers, so an answer for an older text or tab is never shown.
   const [suggested, setSuggested] = useState<{ for: string; list: Suggestion[] }>({ for: '', list: [] });
   const [picked, setPicked] = useState<{ for: string; index: number }>({ for: '', index: -1 });
@@ -339,8 +336,7 @@ export function SearchScreen() {
 
   // Suggestions for what is being typed, once typing pauses; an older answer is dropped.
   const typed = text.trim();
-  const showSuggestions =
-    focused && typed.length >= SUGGEST_MIN_LENGTH && cleanSearch(typed) !== cleanSearch(q);
+  const showSuggestions = focused && typed.length >= cms.minChars && cleanSearch(typed) !== cleanSearch(q);
   const suggestions = showSuggestions && suggested.for === typed ? suggested.list : [];
   const active = picked.for === typed ? picked.index : -1;
   const setActive = (next: (i: number) => number) => setPicked({ for: typed, index: next(active) });
@@ -348,16 +344,16 @@ export function SearchScreen() {
     if (!showSuggestions) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
-      getSuggestions(typed, getDeliveryContext(), abort.signal).then(
+      getSuggestions(typed, getDeliveryContext(), abort.signal, cms.minChars).then(
         (list) => setSuggested({ for: typed, list }),
         () => undefined,
       );
-    }, SUGGEST_DELAY_MS);
+    }, cms.debounceMs);
     return () => {
       window.clearTimeout(timer);
       abort.abort();
     };
-  }, [typed, showSuggestions]);
+  }, [typed, showSuggestions, cms.debounceMs, cms.minChars]);
 
   // The results of the search in the address, first page.
   const answerKey = `${q}|${type}`;
@@ -438,7 +434,7 @@ export function SearchScreen() {
     );
   };
 
-  const shownTrending = useMemo(() => trending.slice(0, TRENDING_SHOWN), [trending]);
+  const shownTrending = useMemo(() => trending.slice(0, cms.trendingMax), [trending, cms.trendingMax]);
 
   // Back: where the viewer came from; opened at this address (nothing to go back to), the start.
   const back = () => (location.key === 'default' ? navigate('/') : navigate(-1));
@@ -496,7 +492,7 @@ export function SearchScreen() {
 
   const trendingRow = shownTrending.length > 0 && (
     <section aria-label="Trending searches">
-      <h2 className="srch-h">Trending Searches</h2>
+      <h2 className="srch-h">{cms.trendingTitle}</h2>
       <div className="srch-pills">
         {shownTrending.map((t) => (
           <button key={t.text} type="button" className="srch-pill" onClick={() => search(t.text)}>
@@ -537,7 +533,7 @@ export function SearchScreen() {
                 enterKeyHint="search"
                 autoFocus={!q}
                 aria-label="Search"
-                placeholder={listening ? 'Listening… speak now' : 'Search for Movies, Shows, Channels etc.'}
+                placeholder={listening ? 'Listening… speak now' : cms.placeholder}
                 value={text}
                 maxLength={100}
                 autoComplete="off"
@@ -570,7 +566,7 @@ export function SearchScreen() {
                   <CloseIcon />
                 </button>
               )}
-              {Speech && (
+              {Speech && cms.voice && (
                 <button
                   type="button"
                   className="srch-icon-btn srch-mic"
@@ -610,13 +606,13 @@ export function SearchScreen() {
             {recent.length > 0 && (
               <section aria-label="Recent searches">
                 <h2 className="srch-h">
-                  Recent searches
+                  {cms.recentTitle}
                   <button type="button" className="srch-link" onClick={() => setRecent(clearRecent())}>
-                    Clear all
+                    {cms.clearAllLabel}
                   </button>
                 </h2>
                 <div className="srch-recent">
-                  {recent.map((r) => (
+                  {recent.slice(0, cms.recentMax).map((r) => (
                     <div key={r} className="srch-recent-row">
                       <button type="button" className="srch-row" onClick={() => search(r)}>
                         <span style={{ color: '#ffffff80', display: 'grid' }}>
@@ -758,16 +754,19 @@ function Results({
   /** Shown under "No results": trending searches and recommended titles. */
   related: React.ReactNode;
 }) {
+  const cms = useSearchSettings(getDeliveryContext());
   const nothing = results.tabs.every((t) => t.count === 0);
   if (nothing)
     return (
       <>
         <div className="srch-nothing" role="status">
-          <strong>No results found for “{results.query}”</strong>
+          <strong>
+            {cms.noResultsMessage} for “{results.query}”
+          </strong>
           Check the spelling, or try another title, actor or year. Here is something you might like.
           {results.didYouMean && (
             <div style={{ marginTop: 14 }}>
-              Did you mean{' '}
+              {cms.didYouMeanLabel}{' '}
               <button
                 type="button"
                 className="srch-link"
@@ -785,24 +784,26 @@ function Results({
     );
   return (
     <>
-      <div className="srch-tabs" role="tablist" aria-label="Result types">
-        {results.tabs.map((t) => (
-          <button
-            key={t.type}
-            type="button"
-            role="tab"
-            className="srch-tab"
-            aria-selected={t.type === type}
-            onClick={() => onTab(t.type)}
-          >
-            {tabName(t.type)}
-            <span>{t.count}</span>
-          </button>
-        ))}
-      </div>
+      {cms.showTabs && (
+        <div className="srch-tabs" role="tablist" aria-label="Result types">
+          {results.tabs.map((t) => (
+            <button
+              key={t.type}
+              type="button"
+              role="tab"
+              className="srch-tab"
+              aria-selected={t.type === type}
+              onClick={() => onTab(t.type)}
+            >
+              {tabName(t.type)}
+              <span>{t.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {results.didYouMean && (
         <p style={{ margin: '0 0 16px', color: '#ffffffb3' }}>
-          Did you mean{' '}
+          {cms.didYouMeanLabel}{' '}
           <button
             type="button"
             className="srch-link"
@@ -828,7 +829,7 @@ function Results({
       {items.length === 0 && !loading && <div className="srch-empty">Nothing in this tab.</div>}
       {results.hasMore && (
         <button type="button" className="srch-more" disabled={moreBusy} onClick={onMore}>
-          {moreBusy ? 'Loading…' : 'Show more'}
+          {moreBusy ? 'Loading…' : cms.moreLabel}
         </button>
       )}
     </>

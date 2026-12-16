@@ -66,8 +66,9 @@ export async function getSuggestions(
   q: string,
   ctx: DeliveryContext,
   signal?: AbortSignal,
+  minChars: number = SUGGEST_MIN_LENGTH,
 ): Promise<Suggestion[]> {
-  if (q.trim().length < SUGGEST_MIN_LENGTH) return [];
+  if (q.trim().length < minChars) return [];
   const { data } = await http.get<Envelope<Suggestion>>(`${base}/suggest`, { params: { ...ctx, q }, signal });
   return data.data;
 }
