@@ -15,6 +15,8 @@ export function ChipRow({
   paddingLeft,
   paddingRight,
   marginBottom,
+  showCount = false,
+  gap = 8,
 }: {
   chips: RailChip[];
   selected: string | null;
@@ -23,6 +25,10 @@ export function ChipRow({
   paddingLeft: number;
   paddingRight: number;
   marginBottom: number;
+  /** Draw how many each chip holds after its name (the search page: Movies 10). */
+  showCount?: boolean;
+  /** The room between chips (the rail's `chips.spacing.gap`). */
+  gap?: number;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   if (chips.length === 0) return null;
@@ -45,7 +51,7 @@ export function ChipRow({
       onKeyDown={onKeyDown}
       style={{
         display: 'flex',
-        gap: 8,
+        gap,
         overflowX: 'auto',
         scrollbarWidth: 'none',
         paddingLeft,
@@ -93,6 +99,7 @@ export function ChipRow({
               />
             )}
             {c.label}
+            {showCount && c.count != null && <span style={{ opacity: 0.7, fontWeight: 500 }}>{c.count}</span>}
           </button>
         );
       })}

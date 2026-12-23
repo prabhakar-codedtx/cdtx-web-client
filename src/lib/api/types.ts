@@ -759,6 +759,10 @@ export interface RailChips {
    * cards, each a tile drawn with the rail's own card design (its label as the title, its `icon` as the
    * picture), opening its `tap`. */
   display?: 'chips' | 'cards' | string | null;
+  /** `chips`: the design each chip is drawn with (a Chip tab atom), as `blocks[blockKey]`; null: plain chips. */
+  blockKey?: string | null;
+  /** The room between chips and below the row, in px. */
+  spacing?: { gap?: number | null; below?: number | null } | null;
   /** `cards`: the grid rail a tile's titles open in, as `seeAll.collection`. Null: the app's own grid. */
   collection?: Rail | null;
   items: RailChip[];
@@ -999,4 +1003,6 @@ export interface RailMotion {
   reducedMotion?: 'none' | 'fade' | 'full' | string | null;
   popup?: RailPopup | null;
   expand?: RailMotionExpand | null;
+  /** The hover / focus look of a card: grows by `scale`, rises by `lift` px, shadow `elevation` px (a pop-up or expand wins over it). */
+  focused?: { scale?: number | null; lift?: number | null; elevation?: number | null } | null;
 }

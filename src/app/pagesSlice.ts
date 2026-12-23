@@ -213,6 +213,11 @@ const slice = createSlice({
   name: 'pages',
   initialState: { pages: {}, items: {}, latest: {}, viewerVersion: 0, more: {} } as PagesState,
   reducers: {
+    /** Titles the app already has (a search's top picks for a row), kept under an address of their own like a rail's loaded titles. */
+    itemsSeeded: (s, a: { payload: { url: string; items: Title[] } }) => {
+      s.items[a.payload.url] = { status: 'ready', data: a.payload.items, error: null, code: null };
+      s.more[a.payload.url] = { total: a.payload.items.length, loading: false };
+    },
     /** Every loaded copy of a title says whether the viewer saved it (exactly one of the two flags). */
     savedChanged: (s, a: { payload: { id: string; saved: boolean } }) => {
       for (const entry of Object.values(s.items)) {
@@ -298,6 +303,6 @@ const slice = createSlice({
   },
 });
 
-export const { viewerChanged } = slice.actions;
+export const { viewerChanged, itemsSeeded } = slice.actions;
 export default slice.reducer;
 export type { PagesState, Entry };

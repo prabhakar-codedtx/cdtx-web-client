@@ -33,10 +33,27 @@ export interface SearchResults {
   type: string;
   tabs: SearchTab[];
   items: SearchItem[];
+  /** The titles of each Top pick part of the search page, by the part's key (first page of All only); the server leaves them out of `items`. */
+  topPicks?: { key: string; items: Title[] }[];
+  /** "You may also like": titles like the best match of this search, by the row that holds the rail. */
+  similar?: { key: string; items: Title[] }[];
   page: number;
   hasMore: boolean;
   didYouMean: string | null;
   fallback: { page: string } | null;
+}
+
+/** A tab the CMS's result tabs row holds, with how many results the typed text has under it. */
+export interface RailTab {
+  type: string;
+  label: string;
+  count: number | null;
+}
+
+/** The tabs for a result tabs row (its `fillsUrl` names the CMS's picks), for the text typed. */
+export async function getRailTabs(fillsUrl: string, q: string, signal?: AbortSignal): Promise<RailTab[]> {
+  const { data } = await http.get<Envelope<RailTab>>(fillsUrl, { params: { q }, signal });
+  return data.data;
 }
 
 export interface TrendingSearch {
@@ -67,7 +84,7 @@ export async function getSuggestions(
   ctx: DeliveryContext,
   signal?: AbortSignal,
 ): Promise<Suggestion[]> {
-  if (q.trim().length < SUGGEST_MIN_LENGTH) return [];
+  if (!q.trim()) return [];
   const { data } = await http.get<Envelope<Suggestion>>(`${base}/suggest`, { params: { ...ctx, q }, signal });
   return data.data;
 }
@@ -87,4 +104,38 @@ export async function getSearchResults(
   const first = data.data[0];
   if (!first) throw new Error('The search answer was empty.');
   return first;
+}
+
+const VIEWER_KEY = 'search.viewer';
+
+/** A random id for this browser, made once: the server hashes it, so it only counts different viewers. */
+function viewerId(): string {
+  try {
+    const kept = localStorage.getItem(VIEWER_KEY);
+    if (kept) return kept;
+    const made = crypto.randomUUID();
+    localStorage.setItem(VIEWER_KEY, made);
+    return made;
+  } catch {
+    return 'anonymous';
+  }
+}
+
+/**
+ * Tells the CMS about a search, so it can count the trending list: the words, how many titles and people were
+ * found, and the title opened from them when one was. Best effort: a failure never reaches the viewer.
+ */
+export function sendSearchEvent(
+  query: string,
+  resultCount: number,
+  ctx: DeliveryContext,
+  contentId?: string | null,
+): void {
+  http
+    .post(
+      `${base}/events`,
+      { query, resultCount, viewerId: viewerId(), ...(contentId ? { contentId } : {}) },
+      { params: ctx },
+    )
+    .catch(() => undefined);
 }

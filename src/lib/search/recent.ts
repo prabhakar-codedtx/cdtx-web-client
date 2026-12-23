@@ -6,7 +6,7 @@ import { PRODUCT } from '@/lib/config';
  * longer search replaces the shorter ones it grew from ("oc", "octo", then "octopus" leave only
  * "octopus").
  */
-export const RECENT_MAX = 10;
+export const RECENT_MAX = 5;
 
 const key = `cdtx.recentSearches.${PRODUCT}`;
 
