@@ -70,6 +70,15 @@ export function strokeCss(s: Stroke | null | undefined, k = 1): CSSProperties {
   return css as CSSProperties;
 }
 
+/** The frame a strip draws around its parts: the card's border (on the sides it lists, [] = all four) and rounded corners (a fraction of the card's width, 280 when it has none). */
+export function stripFrameCss(card: { border: Stroke | null; width: number | null; cornerRadiusFrac: { topLeft: number | null; topRight: number | null; bottomRight: number | null; bottomLeft: number | null } }): CSSProperties {
+  const w = card.width ?? 280;
+  const c = card.cornerRadiusFrac;
+  const px = (v: number | null) => `${(v ?? 0) * w}px`;
+  const radius = `${px(c.topLeft)} ${px(c.topRight)} ${px(c.bottomRight)} ${px(c.bottomLeft)}`;
+  return { ...strokeCss(card.border), ...(card.border ? { borderRadius: radius } : {}) };
+}
+
 /** `Shadow`s as a CSS `box-shadow` (`inner` = inset), lengths times `k`. */
 export function boxShadowCss(shadows: Shadow[], k = 1): string | undefined {
   if (shadows.length === 0) return undefined;

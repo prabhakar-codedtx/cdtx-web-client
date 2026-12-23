@@ -18,6 +18,8 @@ interface ImportMetaEnv {
   readonly VITE_IDENTITY_CLIENT_KEY?: string;
   /** `on`: development builds answer every title's playback with public DASH/HLS test streams. */
   readonly VITE_PLAYBACK_MOCK?: string;
+  /** `on`: a development build stands a sample CMS search page in for a product that has none. */
+  readonly VITE_SEARCH_SAMPLE?: string;
 }
 
 interface ImportMeta {

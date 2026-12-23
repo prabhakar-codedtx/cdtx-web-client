@@ -3,10 +3,12 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Title } from '@/lib/api/types';
 import {
   SUGGEST_MIN_LENGTH,
-  getRecommended,
+  getRailTabs,
   getSearchResults,
   getSuggestions,
+  sendSearchEvent,
   getTrending,
+  type RailTab,
   type SearchItem,
   type SearchPerson,
   type SearchResults,
@@ -14,7 +16,10 @@ import {
   type TrendingSearch,
 } from '@/lib/api/search';
 import { getDeliveryContext } from '@/lib/device/deviceContext';
-import { addRecent, clearRecent, cleanSearch, readRecent, removeRecent } from '@/lib/search/recent';
+import { addRecent, cleanSearch, readRecent, removeRecent } from '@/lib/search/recent';
+import { barRowOf, rowsFor, searchSettingsOf, searchStateOf, useSearchPage } from '@/lib/search/page';
+import { SearchBarStrip } from '@/screens/SearchBarStrip';
+import { SearchRows } from '@/screens/SearchRows';
 import { Img } from '@/render/Img';
 import { useShowNav } from '@/screens/navVisibility';
 import { useTitleActions } from '@/screens/useTitleActions';
@@ -66,6 +71,7 @@ const CSS = `
 .srch-box input::placeholder { color: #ffffff8c; }
 /* The browser's own clear (x) for type="search" (Chrome, Safari, Edge): we draw our own. */
 .srch-box input::-webkit-search-cancel-button, .srch-box input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+.srch-bar input[type="search"]::-webkit-search-cancel-button, .srch-bar input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
 .srch-mic[aria-pressed="true"] { color: #fff; background: #e11d48; animation: srch-pulse 1.2s ease-in-out infinite; }
 @keyframes srch-pulse { 0%, 100% { box-shadow: 0 0 0 0 #e11d4880; } 50% { box-shadow: 0 0 0 8px #e11d4800; } }
 .srch-box.listening { border-color: #e11d48; }
@@ -133,67 +139,6 @@ const CSS = `
   .srch-grid, .srch-posters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; } }
 `;
 
-const SearchIcon = ({ size = 20 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    aria-hidden
-  >
-    <circle cx="11" cy="11" r="7" />
-    <path d="m20 20-3.5-3.5" />
-  </svg>
-);
-const CloseIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    aria-hidden
-  >
-    <path d="M18 6 6 18M6 6l12 12" />
-  </svg>
-);
-const BackIcon = () => (
-  <svg
-    width="26"
-    height="26"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden
-  >
-    <path d="M20 12H4M10 6l-6 6 6 6" />
-  </svg>
-);
-const MicIcon = () => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden
-  >
-    <rect x="9" y="3" width="6" height="11" rx="3" />
-    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-  </svg>
-);
-
 /** The browser's speech recognition, where it has one (Chrome, Edge, Safari); null elsewhere. */
 interface Listener {
   lang: string;
@@ -238,38 +183,6 @@ function speechRecognition(): (new () => Listener) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-const ClockIcon = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    aria-hidden
-  >
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
-  </svg>
-);
-const TrendIcon = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden
-  >
-    <path d="m3 17 6-6 4 4 8-8" />
-    <path d="M14 7h7v7" />
-  </svg>
-);
-
 /**
  * `/search?q=&type=`: the app's search, a screen of its own (no tab bar; a back arrow instead).
  * Before typing: trending searches (one row of pills), this device's recent searches (each with an
@@ -285,7 +198,6 @@ export function SearchScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const { open } = useTitleActions();
-  const [recommended, setRecommended] = useState<Title[]>([]);
   const [listening, setListening] = useState(false);
   // A problem with voice search, shown under the bar until the viewer tries again or types.
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
@@ -294,6 +206,9 @@ export function SearchScreen() {
 
   const [text, setText] = useState(q);
   const [shownQ, setShownQ] = useState(q);
+  // The text the live search wrote to the address itself (so the box is not reset to it) and a nudge to count a search the viewer confirms.
+  const liveSynced = useRef('');
+  const [countTick, setCountTick] = useState(0);
   const [focused, setFocused] = useState(!q);
   const [trending, setTrending] = useState<TrendingSearch[]>([]);
   const [recent, setRecent] = useState<string[]>(readRecent);
@@ -317,7 +232,7 @@ export function SearchScreen() {
   // The address changed (Back, a pick): the box shows that search.
   if (q !== shownQ) {
     setShownQ(q);
-    setText(q);
+    if (q !== liveSynced.current) setText(q);
   }
 
   useEffect(() => {
@@ -327,37 +242,68 @@ export function SearchScreen() {
       (list) => live && setTrending(list),
       () => live && setTrending([]),
     );
-    getRecommended(ctx).then(
-      (list) => live && setRecommended(list),
-      () => live && setRecommended([]),
-    );
     return () => {
       live = false;
       listener.current?.abort();
     };
   }, []);
 
+  // The CMS's search page, and the search box settings it carries (hint, suggestions while typing).
+  const cmsPage = useSearchPage(getDeliveryContext());
+  const settings = searchSettingsOf(cmsPage?.page, {
+    minLetters: SUGGEST_MIN_LENGTH,
+    delayMs: SUGGEST_DELAY_MS,
+  });
+  const { enabled: asYouType, minLetters, delayMs, liveResults } = settings.asYouType;
+  const countsOnOpen = settings.countsOn === 'open';
+  const hint = settings.placeholder ?? 'Search for Movies, Shows, Channels etc.';
+
   // Suggestions for what is being typed, once typing pauses; an older answer is dropped.
   const typed = text.trim();
   const showSuggestions =
-    focused && typed.length >= SUGGEST_MIN_LENGTH && cleanSearch(typed) !== cleanSearch(q);
-  const suggestions = showSuggestions && suggested.for === typed ? suggested.list : [];
+    asYouType && focused && typed.length > minLetters && cleanSearch(typed) !== cleanSearch(q);
+  // The last answer stays while the next one loads (the first ask of a text can take a while), so the list does not blink away.
+  const suggestions = showSuggestions ? suggested.list : [];
   const active = picked.for === typed ? picked.index : -1;
   const setActive = (next: (i: number) => number) => setPicked({ for: typed, index: next(active) });
   useEffect(() => {
-    if (!showSuggestions) return;
+    // With live results the grid is the answer while typing: no separate suggestions ask.
+    if (!showSuggestions || liveResults) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
       getSuggestions(typed, getDeliveryContext(), abort.signal).then(
         (list) => setSuggested({ for: typed, list }),
         () => undefined,
       );
-    }, SUGGEST_DELAY_MS);
+    }, delayMs);
     return () => {
       window.clearTimeout(timer);
       abort.abort();
     };
-  }, [typed, showSuggestions]);
+  }, [typed, showSuggestions, liveResults, delayMs]);
+
+  // Results while typing (when the CMS asks for it): the first page of All for the typed text, once typing pauses.
+  const [liveAnswer, setLiveAnswer] = useState<{ for: string; results: SearchResults | null }>({
+    for: '',
+    results: null,
+  });
+  const liveOn = liveResults && showSuggestions;
+  useEffect(() => {
+    if (!liveOn) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      getSearchResults(typed, 'all', 1, getDeliveryContext(), abort.signal).then(
+        (r) => setLiveAnswer({ for: typed, results: r }),
+        () => undefined,
+      );
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [typed, liveOn, delayMs]);
+  // The live answer is drawn only while it answers the text in the box.
+  const liveReady = liveOn && liveAnswer.for === typed && liveAnswer.results !== null;
 
   // The results of the search in the address, first page.
   const answerKey = `${q}|${type}`;
@@ -365,6 +311,16 @@ export function SearchScreen() {
     if (!q) return;
     const abort = new AbortController();
     const key = `${q}|${type}`;
+    // The address was written by the live search: its answer is already here, no second ask.
+    if (
+      liveSynced.current === q &&
+      type === 'all' &&
+      liveAnswer.results &&
+      cleanSearch(liveAnswer.for) === q
+    ) {
+      setAnswer({ key, results: liveAnswer.results, items: liveAnswer.results.items, error: null });
+      return;
+    }
     getSearchResults(q, type, 1, getDeliveryContext(), abort.signal).then(
       (r) => setAnswer({ key, results: r, items: r.items, error: null }),
       (e: unknown) => {
@@ -378,20 +334,84 @@ export function SearchScreen() {
       },
     );
     return () => abort.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, type]);
-  const loading = Boolean(q) && answer.key !== answerKey;
+  // The tabs the CMS's result tabs row holds (names, order, the ones with results), for the text searched.
+  const tabsUrl = cmsPage?.rows.find(
+    (r) => r.fills === 'tabs' && r.fillsUrl?.includes('/rail-tabs'),
+  )?.fillsUrl;
+  const tabsFor = liveReady ? typed : q;
+  const [railTabs, setRailTabs] = useState<{ for: string; tabs: RailTab[] }>({ for: '', tabs: [] });
+  useEffect(() => {
+    if (!tabsUrl || !tabsFor) return;
+    const abort = new AbortController();
+    getRailTabs(tabsUrl, tabsFor, abort.signal).then(
+      (tabs) => setRailTabs({ for: tabsFor, tabs }),
+      () => undefined,
+    );
+    return () => abort.abort();
+  }, [tabsUrl, tabsFor]);
+  const counted = useRef('');
+  const loading = !liveReady && Boolean(q) && answer.key !== answerKey;
   // While another tab loads, the last answer stays (dimmed) instead of flashing empty.
-  const results = q ? answer.results : null;
-  const items = answer.items;
-  const failed = !loading ? answer.error : null;
+  // A tab tapped on live results: until its own answer comes, the live answer for the same text stays (dimmed), not a blank screen.
+  const held =
+    !liveReady &&
+    Boolean(q) &&
+    answer.results === null &&
+    !answer.error &&
+    liveAnswer.results !== null &&
+    cleanSearch(liveAnswer.for) === cleanSearch(q)
+      ? liveAnswer.results
+      : null;
+  const results = liveReady
+    ? { ...liveAnswer.results!, hasMore: false }
+    : held
+      ? { ...held, hasMore: false }
+      : q
+        ? answer.results
+        : null;
+  const items = liveReady ? liveAnswer.results!.items : held ? held.items : answer.items;
+  // A search is on screen: the one in the address, or the live one for the letters being typed.
+  const searching = Boolean(q) || liveReady;
+  const failed = !loading && !liveReady ? answer.error : null;
+
+  // Counted for trending when the search runs (once per search; the tab does not matter), unless the CMS counts only after a result is opened.
+  const allCount = answer.results?.tabs.find((t) => t.type === 'all')?.count ?? null;
+  useEffect(() => {
+    // A search the live typing wrote is a draft: it counts once the viewer confirms it (Enter, a pick, a tab).
+    if (
+      countsOnOpen ||
+      !q ||
+      loading ||
+      allCount === null ||
+      counted.current === q ||
+      liveSynced.current === q
+    )
+      return;
+    counted.current = q;
+    sendSearchEvent(q, allCount, getDeliveryContext());
+  }, [countsOnOpen, q, loading, allCount, countTick]);
+
+  // Live results put their search in the address as the viewer types (replacing the entry, so Back is not filled with letters).
+  useEffect(() => {
+    if (!liveReady) return;
+    const clean = cleanSearch(typed);
+    if (!clean || (clean === q && type === 'all')) return;
+    liveSynced.current = clean;
+    setParams({ q: clean }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveReady, typed]);
 
   const search = (value: string, tab = 'all') => {
     const clean = cleanSearch(value);
     if (!clean) return;
-    setRecent(addRecent(clean));
+    if (!countsOnOpen) setRecent(addRecent(clean));
+    liveSynced.current = '';
+    setCountTick((t) => t + 1);
     setFocused(false);
     input.current?.blur();
-    setParams(tab === 'all' ? { q: clean } : { q: clean, type: tab });
+    setParams(tab === 'all' ? { q: clean } : { q: clean, type: tab }, { replace: true });
   };
 
   const pick = (s: Suggestion) => {
@@ -401,6 +421,16 @@ export function SearchScreen() {
     setRecent(addRecent(s.title ?? typed));
     setFocused(false);
     open(s);
+  };
+
+  // With "count after a result is opened": the title opened is saved as the recent search ("jana nayagan", not the "jana" typed to find it);
+  // the typed search is what trending counts.
+  const opened = (t: Title) => {
+    if (countsOnOpen && q) {
+      setRecent(addRecent(t.title ?? q));
+      sendSearchEvent(q, allCount ?? items.length, getDeliveryContext(), t.id);
+    }
+    open(t);
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -437,6 +467,12 @@ export function SearchScreen() {
       () => setMoreBusy(false),
     );
   };
+
+  // A tab taps: in live mode the typed text becomes the search, so the tab sticks.
+  const changeTab = (tab: string) =>
+    liveReady || (q !== '' && liveSynced.current === q)
+      ? search(liveReady ? typed : q, tab)
+      : setParams(tab === 'all' ? { q } : { q, type: tab }, { replace: true });
 
   const shownTrending = useMemo(() => trending.slice(0, TRENDING_SHOWN), [trending]);
 
@@ -494,108 +530,174 @@ export function SearchScreen() {
     }
   };
 
-  const trendingRow = shownTrending.length > 0 && (
-    <section aria-label="Trending searches">
-      <h2 className="srch-h">Trending Searches</h2>
-      <div className="srch-pills">
-        {shownTrending.map((t) => (
-          <button key={t.text} type="button" className="srch-pill" onClick={() => search(t.text)}>
-            <TrendIcon />
-            {t.text}
-          </button>
-        ))}
-      </div>
-    </section>
+  // The CMS's search page (when the product has one): the rows of the state the screen is in replace the
+  // built-in Empty and Typing content and sit above the Results / No results content. No page, or no row
+  // in this state: the built-in screen draws as it always did.
+  // While a search is on its way the state stays Results, so the No results rows never flash.
+  const nothingFound = Boolean(results) && results!.tabs.every((t) => t.count === 0);
+  const state = searchStateOf(typed, Boolean(q) || liveReady, nothingFound ? 0 : 1);
+  // The CMS's search bar (its Search Bar component) is the box when the page has one; it is drawn at
+  // the top, not among the rows.
+  const cmsBar = cmsPage ? barRowOf(cmsPage.rows) : null;
+  // The Typing rows are the suggestions: shown while the box is in use, hidden when the viewer clicks away, back when they return.
+  const cmsRows =
+    cmsPage && !(state === 'typing' && !focused)
+      ? rowsFor(cmsPage.rows, state).filter((r) => r !== cmsBar)
+      : [];
+  // Result tabs or result cards the CMS designed take the place of the built-in ones.
+  // The CMS draws the result types itself: a Result tabs row, or a chip rail of content types.
+  const cmsTabs = cmsRows.some(
+    (r) =>
+      r.fills === 'tabs' ||
+      (r.item.level === 'rail' &&
+        r.item.rail.chips?.type === 'content_type' &&
+        r.item.rail.chips.items.length > 0),
   );
-  const recommendedGrid = recommended.length > 0 && (
-    <section aria-label="Recommended for you">
-      <h2 className="srch-h">Recommended For You</h2>
-      <div className="srch-posters" role="list">
-        {recommended.map((t) => (
-          <div key={t.id} role="listitem">
-            <PosterCard t={t} onOpen={(x) => open(x)} />
+  const cmsResults = cmsRows.some((r) => r.fills === 'results');
+  // A Top pick row that has titles for this search is the editor's own answer to it: then the built-in tabs and result cards stay
+  // out. Without picks (nothing starts with the text, or no Top pick on the page) the built-in results are drawn as before.
+  const picks = new Map((results?.topPicks ?? []).map((p) => [p.key, p.items.length]));
+  const designed = cmsRows.some(
+    (r) =>
+      (r.fills === 'top' || (r.item.level === 'rail' && r.item.rail.source.type === 'search_match')) && (picks.get(r.key) ?? 0) > 0,
+  );
+  const cmsBlock =
+    cmsPage && cmsRows.length > 0 ? (
+      <SearchRows
+        rows={cmsRows}
+        state={state}
+        page={cmsPage.page}
+        blocks={cmsPage.blocks}
+        onSearch={search}
+        onTab={changeTab}
+        // A result card: a title opens, a person is searched for.
+        onOpenResult={(r) => (r.kind === 'person' ? search(r.name) : opened(r))}
+        // A tap on a suggested title puts its name in the box and searches it (the title opens from the results).
+        onPick={(p) => (p.kind === 'title' ? search(p.title ?? typed) : pick(p))}
+        onAction={(action, words, from) => {
+          if (action === 'back') back();
+          else if (action === 'voice') listen();
+          else if (action === 'search') search(from === 'bar' ? text : words);
+          else if (action === 'clear') {
+            if (from === 'recent') setRecent(removeRecent(words));
+            else if (from === 'bar') {
+              setText('');
+              setFocused(true);
+              setParams({}, { replace: true });
+              input.current?.focus();
+            }
+          }
+        }}
+        data={{
+          text,
+          query: q,
+          trending: shownTrending.map((t) => t.text),
+          recent,
+          picks: suggestions,
+          // The CMS's own tabs when its row names them; else the tabs the search found.
+          counts: Object.fromEntries([
+            ['all', (results?.tabs ?? []).find((t) => t.type === 'all')?.count ?? 0],
+            ...(results?.tabs ?? []).map((t) => [t.type, t.count] as const),
+          ]),
+          activeType: liveReady ? 'all' : type,
+          tabs:
+            tabsUrl && railTabs.for === tabsFor
+              ? railTabs.tabs.map((t) => ({
+                  type: t.type,
+                  label: t.label,
+                  selected: t.type === (liveReady ? 'all' : type),
+                }))
+              : (results?.tabs ?? []).map((t) => ({
+                  type: t.type,
+                  label: tabName(t.type),
+                  selected: t.type === type,
+                })),
+          results: items,
+          // What each Top pick row holds: the server chose the titles and left them out of the list.
+          topPicks: Object.fromEntries(
+            (results?.topPicks ?? []).map((p) => [
+              p.key,
+              p.items.map((t) => ({ ...t, kind: 'title' as const })),
+            ]),
+          ),
+          similar: Object.fromEntries(
+            (results?.similar ?? []).map((p) => [p.key, p.items.map((t) => ({ ...t, kind: 'title' as const }))]),
+          ),
+          suggestions: suggestions
+            .map((s) => (s.kind === 'query' ? s.text : s.kind === 'person' ? s.name : (s.title ?? '')))
+            .filter(Boolean),
+        }}
+      />
+    ) : null;
+
+  // The CMS page is still on its way: draw nothing yet, so the built-in screen never flashes before it.
+  if (cmsPage === undefined) {
+    return (
+      <main className="srch" aria-busy="true">
+        <style>{CSS}</style>
+      </main>
+    );
+  }
+
+  // The screen is only what the CMS page designs: no published page, or one with no search bar, leaves nothing to draw.
+  if (cmsPage === null || !cmsBar) {
+    return (
+      <main className="srch">
+        <style>{CSS}</style>
+        <div className="srch-inner">
+          <div className="srch-empty" role="alert">
+            <strong>Search is not available right now</strong>
+            This product has no published Search screen.
           </div>
-        ))}
-      </div>
-    </section>
-  );
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="srch">
       <style>{CSS}</style>
       <div className="srch-inner">
         <div className="srch-head">
-          <button type="button" className="srch-back" aria-label="Back" onClick={back}>
-            <BackIcon />
-          </button>
           <form className="srch-bar" role="search" onSubmit={onSubmit}>
-            <div className={listening ? 'srch-box listening' : 'srch-box'}>
-              <SearchIcon />
-              <input
-                ref={input}
-                type="search"
-                enterKeyHint="search"
-                autoFocus={!q}
-                aria-label="Search"
-                placeholder={listening ? 'Listening… speak now' : 'Search for Movies, Shows, Channels etc.'}
-                value={text}
-                maxLength={100}
-                autoComplete="off"
-                role="combobox"
-                aria-expanded={showSuggestions && suggestions.length > 0}
-                aria-controls="srch-suggestions"
-                aria-activedescendant={active >= 0 ? `srch-s-${active}` : undefined}
-                onChange={(e) => {
+            <SearchBarStrip
+              block={cmsBar.item.block}
+              inputRef={input}
+              voice={Boolean(Speech)}
+              onAction={(action) => {
+                if (action === 'back') back();
+                else if (action === 'voice') listen();
+                else if (action === 'search') search(text);
+                else if (action === 'clear') {
+                  setText('');
+                  setFocused(true);
+                  setParams({}, { replace: true });
+                  input.current?.focus();
+                }
+              }}
+              inputProps={{
+                type: 'search',
+                enterKeyHint: 'search',
+                autoFocus: !q,
+                'aria-label': 'Search',
+                placeholder: listening ? 'Listening… speak now' : hint,
+                value: text,
+                maxLength: 100,
+                autoComplete: 'off',
+                role: 'combobox',
+                'aria-expanded': showSuggestions && suggestions.length > 0,
+                'aria-controls': 'srch-suggestions',
+                'aria-activedescendant': active >= 0 ? `srch-s-${active}` : undefined,
+                onChange: (e) => {
                   setText(e.target.value);
                   setFocused(true);
                   setVoiceNote(null);
-                }}
-                onFocus={() => setFocused(true)}
-                // Later than a click on a suggestion, so the click still lands.
-                onBlur={() => window.setTimeout(() => setFocused(false), 150)}
-                onKeyDown={onKeyDown}
-              />
-              {text && (
-                <button
-                  type="button"
-                  className="srch-icon-btn"
-                  aria-label="Clear the search"
-                  onClick={() => {
-                    setText('');
-                    setFocused(true);
-                    setParams({});
-                    input.current?.focus();
-                  }}
-                >
-                  <CloseIcon />
-                </button>
-              )}
-              {Speech && (
-                <button
-                  type="button"
-                  className="srch-icon-btn srch-mic"
-                  aria-label={listening ? 'Stop listening' : 'Search by voice'}
-                  aria-pressed={listening}
-                  onClick={listen}
-                >
-                  <MicIcon />
-                </button>
-              )}
-            </div>
-
-            {showSuggestions && suggestions.length > 0 && (
-              <div className="srch-suggest" id="srch-suggestions" role="listbox" aria-label="Suggestions">
-                {suggestions.map((s, i) => (
-                  <SuggestionRow
-                    key={`${s.kind}-${s.kind === 'query' ? s.text : s.id}`}
-                    s={s}
-                    id={`srch-s-${i}`}
-                    active={i === active}
-                    onPick={pick}
-                  />
-                ))}
-              </div>
-            )}
+                },
+                onFocus: () => setFocused(true),
+                onBlur: () => window.setTimeout(() => setFocused(false), 150),
+                onKeyDown,
+              }}
+            />
           </form>
         </div>
         {voiceNote && (
@@ -604,47 +706,9 @@ export function SearchScreen() {
           </p>
         )}
 
-        {!q ? (
-          <>
-            {trendingRow}
-            {recent.length > 0 && (
-              <section aria-label="Recent searches">
-                <h2 className="srch-h">
-                  Recent searches
-                  <button type="button" className="srch-link" onClick={() => setRecent(clearRecent())}>
-                    Clear all
-                  </button>
-                </h2>
-                <div className="srch-recent">
-                  {recent.map((r) => (
-                    <div key={r} className="srch-recent-row">
-                      <button type="button" className="srch-row" onClick={() => search(r)}>
-                        <span style={{ color: '#ffffff80', display: 'grid' }}>
-                          <ClockIcon />
-                        </span>
-                        <span className="srch-row-main srch-row-title">{r}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="srch-icon-btn"
-                        aria-label={`Remove ${r} from recent searches`}
-                        onClick={() => setRecent(removeRecent(r))}
-                      >
-                        <CloseIcon size={14} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-            {recommendedGrid}
-            {shownTrending.length === 0 && recent.length === 0 && recommended.length === 0 && (
-              <div className="srch-empty">
-                <strong>Find something to watch</strong>
-                Search by title, actor or year.
-              </div>
-            )}
-          </>
+        {searching && !failed && cmsBlock}
+        {!searching ? (
+          cmsBlock
         ) : failed ? (
           <div className="srch-empty" role="alert">
             <strong>Search is not available right now</strong>
@@ -656,81 +720,25 @@ export function SearchScreen() {
               <div key={i} className="srch-skel" />
             ))}
           </div>
-        ) : results ? (
+        ) : results && !(nothingFound && cmsBlock) ? (
+          // No results with rows set up in the CMS for it: those rows are the whole screen (the built-in
+          // message and suggestions are for a product that has none).
           <Results
             results={results}
             items={items}
             type={type}
             loading={loading}
             moreBusy={moreBusy}
-            onTab={(tab) => setParams(tab === 'all' ? { q } : { q, type: tab })}
+            onTab={changeTab}
             onSearch={search}
-            onOpen={(t) => open(t)}
+            onOpen={(t) => opened(t)}
             onMore={showMore}
-            related={
-              <>
-                {trendingRow}
-                {recommendedGrid}
-              </>
-            }
+            hideTabs={cmsTabs || designed}
+            hideGrid={cmsResults || designed}
           />
         ) : null}
       </div>
     </main>
-  );
-}
-
-function SuggestionRow({
-  s,
-  id,
-  active,
-  onPick,
-}: {
-  s: Suggestion;
-  id: string;
-  active: boolean;
-  onPick: (s: Suggestion) => void;
-}) {
-  const common = {
-    id,
-    role: 'option',
-    'aria-selected': active,
-    className: 'srch-row',
-    type: 'button' as const,
-    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-    onClick: () => onPick(s),
-  };
-  if (s.kind === 'query')
-    return (
-      <button {...common}>
-        <span style={{ width: 40, display: 'grid', placeItems: 'center', color: '#ffffff80' }}>
-          <TrendIcon />
-        </span>
-        <span className="srch-row-main srch-row-title">{s.text}</span>
-        <span className="srch-row-note">Trending</span>
-      </button>
-    );
-  if (s.kind === 'person')
-    return (
-      <button {...common}>
-        <span className="srch-thumb round">
-          {s.photoUrl && <Img src={s.photoUrl} alt="" priority="eager" />}
-        </span>
-        <span className="srch-row-main">
-          <div className="srch-row-title">{s.name}</div>
-          <div className="srch-row-note">Person</div>
-        </span>
-      </button>
-    );
-  const pic = pictureOf(s, '0-2x3');
-  return (
-    <button {...common}>
-      <span className="srch-thumb">{pic && <Img src={pic} alt="" priority="eager" />}</span>
-      <span className="srch-row-main">
-        <div className="srch-row-title">{s.title}</div>
-        <div className="srch-row-note">{noteOf(s)}</div>
-      </span>
-    </button>
   );
 }
 
@@ -744,7 +752,8 @@ function Results({
   onSearch,
   onOpen,
   onMore,
-  related,
+  hideTabs,
+  hideGrid,
 }: {
   results: SearchResults;
   items: SearchItem[];
@@ -755,16 +764,18 @@ function Results({
   onSearch: (text: string) => void;
   onOpen: (t: Title) => void;
   onMore: () => void;
-  /** Shown under "No results": trending searches and recommended titles. */
-  related: React.ReactNode;
+  /** The CMS draws the result tabs / the result cards: the built-in ones stay out. */
+  hideTabs?: boolean;
+  hideGrid?: boolean;
 }) {
   const nothing = results.tabs.every((t) => t.count === 0);
+  const pickedAny = (results.topPicks ?? []).some((p) => p.items.length > 0);
   if (nothing)
     return (
       <>
         <div className="srch-nothing" role="status">
           <strong>No results found for “{results.query}”</strong>
-          Check the spelling, or try another title, actor or year. Here is something you might like.
+          Check the spelling, or try another title, actor or year.
           {results.didYouMean && (
             <div style={{ marginTop: 14 }}>
               Did you mean{' '}
@@ -780,26 +791,27 @@ function Results({
             </div>
           )}
         </div>
-        {related}
       </>
     );
   return (
     <>
-      <div className="srch-tabs" role="tablist" aria-label="Result types">
-        {results.tabs.map((t) => (
-          <button
-            key={t.type}
-            type="button"
-            role="tab"
-            className="srch-tab"
-            aria-selected={t.type === type}
-            onClick={() => onTab(t.type)}
-          >
-            {tabName(t.type)}
-            <span>{t.count}</span>
-          </button>
-        ))}
-      </div>
+      {!hideTabs && (
+        <div className="srch-tabs" role="tablist" aria-label="Result types">
+          {results.tabs.map((t) => (
+            <button
+              key={t.type}
+              type="button"
+              role="tab"
+              className="srch-tab"
+              aria-selected={t.type === type}
+              onClick={() => onTab(t.type)}
+            >
+              {tabName(t.type)}
+              <span>{t.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {results.didYouMean && (
         <p style={{ margin: '0 0 16px', color: '#ffffffb3' }}>
           Did you mean{' '}
@@ -814,18 +826,23 @@ function Results({
           ?
         </p>
       )}
-      <div className="srch-grid" role="list" style={{ opacity: loading ? 0.5 : 1 }}>
-        {items.map((item) => (
-          <div key={`${item.kind}-${item.id}`} role="listitem">
-            {item.kind === 'person' ? (
-              <PersonCard p={item} onSearch={onSearch} />
-            ) : (
-              <TitleCard t={item} onOpen={onOpen} />
-            )}
-          </div>
-        ))}
-      </div>
-      {items.length === 0 && !loading && <div className="srch-empty">Nothing in this tab.</div>}
+      {!hideGrid && (
+        <div className="srch-grid" role="list" style={{ opacity: loading ? 0.5 : 1 }}>
+          {items.map((item) => (
+            <div key={`${item.kind}-${item.id}`} role="listitem">
+              {item.kind === 'person' ? (
+                <PersonCard p={item} onSearch={onSearch} />
+              ) : (
+                <TitleCard t={item} onOpen={onOpen} />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {/* A Top pick holds the titles found (the server took them out of the list): the list being empty is not "nothing". */}
+      {!hideGrid && items.length === 0 && !loading && !pickedAny && (
+        <div className="srch-empty">Nothing in this tab.</div>
+      )}
       {results.hasMore && (
         <button type="button" className="srch-more" disabled={moreBusy} onClick={onMore}>
           {moreBusy ? 'Loading…' : 'Show more'}
@@ -843,16 +860,6 @@ function TitleCard({ t, onOpen }: { t: Title; onOpen: (t: Title) => void }) {
       <div className="srch-card-pic">{pic && <Img src={pic} alt="" />}</div>
       <div className="srch-card-name">{t.title}</div>
       {note && <div className="srch-card-note">{note}</div>}
-    </button>
-  );
-}
-
-/** A recommended title: the poster alone, like a rail card (its name is read out, and shown when it has no poster). */
-function PosterCard({ t, onOpen }: { t: Title; onOpen: (t: Title) => void }) {
-  const pic = pictureOf(t, '0-2x3');
-  return (
-    <button type="button" className="srch-poster" onClick={() => onOpen(t)} aria-label={t.title ?? 'Title'}>
-      {pic ? <Img src={pic} alt="" /> : <span className="srch-poster-name">{t.title}</span>}
     </button>
   );
 }

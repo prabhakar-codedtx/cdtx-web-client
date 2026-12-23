@@ -44,6 +44,15 @@ import { ChipRow } from './ChipRow';
  * The size of one card in this rail (`RENDERING-GUIDE.md` 4.1). `lane` is the width the cards have
  * (after the rail's `bodyPadding`); `n` the number of titles (a banner fits them all across).
  */
+/** The hover / focus look of a card (see `lookOn`): the row's variables say how far it grows, rises and casts. */
+const LOOK_CSS = `
+.ra-look > * { transition: transform var(--look-out) var(--look-ease), box-shadow var(--look-out) var(--look-ease); border-radius: 8px; }
+@media (hover: hover) {
+  .ra-look > *:hover, .ra-look > *:focus-within { transform: var(--look-transform); box-shadow: var(--look-shadow); position: relative; z-index: 2;
+    transition-duration: var(--look-in); }
+}
+`;
+
 export function cardSize(
   rl: RailLayout,
   block: Block,
@@ -608,7 +617,9 @@ export function Rail({
   let items: (Title | null)[] = loaded ?? Array.from({ length: rail.source.pageSize ?? 0 }, () => null);
   // An unknown layout is drawn as a carousel.
   const layout = rail.layout === 'banner' || rail.layout === 'grid' ? rail.layout : 'carousel';
-  const { w, h } = cardSize(rl, block, layout, lane, items.length);
+  // A grid wraps inside its row's side padding (the focus inset), so its cards are sized for that room: "6 across" stays 6.
+  const room = layout === 'grid' ? Math.max(0, lane - 2 * (rl.focusInset?.x ?? 0)) : lane;
+  const { w, h } = cardSize(rl, block, layout, room, items.length);
   const gap = rl.gap ?? 0;
   // The space the editor set between the title (or a header design) and the cards.
   // A rail drawn up beside the hero: the gap that puts its cards under its heading on the hero, when there is one.
@@ -618,7 +629,7 @@ export function Rail({
   const vertical = layout === 'carousel' && rl.direction === 'vertical';
   // A grid stops after `grid.maxRows` rows.
   if (layout === 'grid' && rail.grid?.maxRows && w > 0) {
-    const cols = Math.max(1, Math.floor((lane - start - end + gap) / (w + gap)));
+    const cols = Math.max(1, Math.floor((room - start - end + gap) / (w + gap)));
     items = items.slice(0, cols * rail.grid.maxRows);
   }
   const scrolls = layout === 'carousel' && !vertical;
@@ -780,6 +791,18 @@ export function Rail({
       ? { ...block, card: { ...block.card, imageAspect: '0-16x9' } }
       : block;
   const overlay = expandSpec?.mode === 'overlay';
+  // The hover / focus look (scale, lift, shadow): drawn when the rail has no pop-up or expanded card, which are drawn instead.
+  const look = rail.motion?.focused ?? null;
+  const lookScale = look?.scale && look.scale > 0 ? look.scale : 1;
+  const lookLift = look?.lift ?? 0;
+  const lookShadow = look?.elevation ?? 0;
+  const lookOn =
+    !popupOn &&
+    !expandOn &&
+    !tiles &&
+    !vertical &&
+    (lookScale !== 1 || lookLift !== 0 || lookShadow !== 0) &&
+    !(reduced && rail.motion?.reducedMotion === 'none');
   // Grows over the rail's time and curve; reduced motion ("fade") just switches.
   const growMs = reduced ? 0 : Math.max(0, rail.motion?.timing?.durationMs ?? 180);
   const shrinkMs = reduced ? 0 : Math.max(0, rail.motion?.timing?.exitDurationMs ?? 120);
@@ -902,6 +925,7 @@ export function Rail({
             >
             <div
               ref={rowRef}
+              className={lookOn ? 'ra-look' : undefined}
               {...pullData(headerGap, pullMoves, gap)}
               onScroll={scrolls ? checkRowEnd : undefined}
               onFocusCapture={scrolls ? onRowFocus : undefined}
@@ -920,8 +944,18 @@ export function Rail({
                 paddingRight: (rl.pullUp ? 0 : end) + (inset?.x ?? 0),
                 paddingTop: inset?.y ?? undefined,
                 paddingBottom: inset?.y ?? undefined,
+                ...(lookOn
+                  ? ({
+                      '--look-transform': `translateY(${-lookLift}px) scale(${lookScale})`,
+                      '--look-shadow': lookShadow > 0 ? `0 ${Math.round(lookShadow / 2)}px ${lookShadow}px rgba(0,0,0,0.55)` : 'none',
+                      '--look-in': `${reduced ? 0 : Math.max(0, rail.motion?.timing?.durationMs ?? 180)}ms`,
+                      '--look-out': `${reduced ? 0 : Math.max(0, rail.motion?.timing?.exitDurationMs ?? 120)}ms`,
+                      '--look-ease': growCurve,
+                    } as React.CSSProperties)
+                  : {}),
               }}
             >
+              {lookOn && <style>{LOOK_CSS}</style>}
               {items.map((item, i) => {
                 const card = (
                   <CardView
