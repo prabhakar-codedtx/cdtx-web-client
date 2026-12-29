@@ -590,6 +590,8 @@ function withoutEmptyHeadings(rows: readonly SearchRow[], data: SearchData): Sea
     // A row with its own title goes with its list: nothing to list, nothing drawn.
     if (r.heading && r.fills && lists[r.fills] !== undefined && lists[r.fills]!.length === 0) return false;
     const next = rows[i + 1];
+    // Suggestions are never listed on the No results screen, so a text set for that screen only is its message, not their heading.
+    if (next?.fills === 'suggestions' && r.showIn?.every((s) => s === 'none')) return true;
     const list = next?.fills ? lists[next.fills] : undefined;
     return !(isHeading(r) && list !== undefined && list.length === 0);
   });

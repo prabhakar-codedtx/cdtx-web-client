@@ -261,7 +261,7 @@ export function SearchScreen() {
   // Suggestions for what is being typed, once typing pauses; an older answer is dropped.
   const typed = text.trim();
   const showSuggestions =
-    asYouType && focused && typed.length > minLetters && cleanSearch(typed) !== cleanSearch(q);
+    asYouType && focused && typed.length >= minLetters && cleanSearch(typed) !== cleanSearch(q);
   // The last answer stays while the next one loads (the first ask of a text can take a while), so the list does not blink away.
   const suggestions = showSuggestions ? suggested.list : [];
   const active = picked.for === typed ? picked.index : -1;
